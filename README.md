@@ -4,7 +4,7 @@
 
 ## Source project
 
-The Android Studio source project is kept in the `source-archive/` folder as four base64-encoded chunks of one compressed tar archive. This avoids committing an unpacked build tree while preserving the complete source. The build workflow reassembles the archive automatically.
+The Android Studio source project is kept in the `source-archive/` folder as four base64-encoded chunks of one compressed tar archive. The build workflow reassembles the archive automatically.
 
 To download and extract the source locally:
 
@@ -15,7 +15,7 @@ cat source-archive/alpinelog-*.b64 | base64 --decode > AlpineLog-source.tar.xz
 tar -xJf AlpineLog-source.tar.xz
 ```
 
-Open the extracted `AlpineLog` folder in Android Studio.
+Open the extracted `AlpineLog` folder in Android Studio. The source project is configured for Android 17 (API 37); use an Android Studio version that supports the Android 17 preview SDK to build it unchanged. The CI compatibility build uses stable API 36 because the app does not call API 37-only features. Android's migration guidance says apps can generally be tested on Android 17 without changing their compile or target SDK.
 
 ## APK builds
 
