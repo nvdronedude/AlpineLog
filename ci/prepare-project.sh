@@ -256,6 +256,145 @@ replace_once(
     "country-specific CAAML bulletin IDs",
 )
 
+
+# User-requested interface and offline-map refinements.
+replace_once(main_path,
+    """        crossButton = text("+", 38f, RED, true).apply {""",
+    """        crossButton = text("+", 38f, Color.WHITE, true).apply {""",
+    "GPS button white cross")
+replace_once(main_path,
+    """            background = rounded(Color.WHITE, 50)
+            elevation = dp(6).toFloat()
+            setOnClickListener { toggleLocationPopup() }""",
+    """            background = rounded(RED, 50)
+            elevation = dp(6).toFloat()
+            setOnClickListener { toggleLocationPopup() }""",
+    "GPS button red background")
+replace_once(main_path,
+    """        val params = FrameLayout.LayoutParams(dp(272), -2, Gravity.BOTTOM or Gravity.END)
+        params.setMargins(0, 0, dp(18), dp(145) + systemBottomInsetPx)""",
+    """        // Place the coordinate card beside the GPS button instead of at the bottom.
+        val params = FrameLayout.LayoutParams(dp(272), -2, Gravity.TOP or Gravity.END)
+        params.setMargins(0, dp(166) + systemTopInsetPx, dp(76), 0)""",
+    "location popup position")
+replace_once(main_path,
+    """            contentDescription = "Avalanche warning region"
+        }
+        val regionParams = FrameLayout.LayoutParams(-1, dp(38), Gravity.TOP)
+        regionParams.setMargins(dp(16), dp(84), dp(16), 0)""",
+    """            contentDescription = "Avalanche warning region"
+            setTextColor(BLACK)
+            setOnClickListener { setTextColor(if (currentTextColor == RED) BLACK else RED) }
+        }
+        val regionParams = FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP)
+        regionParams.setMargins(dp(20), dp(94), dp(20), 0)""",
+    "statcard region spacing and tap colour")
+replace_once(main_path,
+    """        val weatherIcon = weather?.let { WeatherRepository.conditionIcon(it.weatherCode) } ?: "☁"
+        val wind = weather?.let { "\${it.windKmh.toInt()}" } ?: "—"
+        val danger = regionSnapshot?.dangerLevel?.toString() ?: "—"
+        val snow = weather?.snowDepthCm?.let { "\${it.toInt()}cm" } ?: "—"
+        weatherView?.text = "$weatherIcon $temperature     ≋ $wind     ⛰ $danger     ↕ $snow" """.rstrip(),
+    """        val weatherIcon = weather?.let {
+            when (it.weatherCode) {
+                0 -> "☀︎"
+                1, 2 -> "◐"
+                3 -> "☁︎"
+                45, 48 -> "≋"
+                in 51..67, in 80..82 -> "☂︎"
+                in 71..77, in 85..86 -> "❄︎"
+                in 95..99 -> "ϟ"
+                else -> "☁︎"
+            }
+        } ?: "☁︎"
+        val wind = weather?.let { "\${it.windKmh.toInt()}" } ?: "—"
+        val danger = regionSnapshot?.dangerLevel?.toString() ?: "—"
+        val snow = weather?.snowDepthCm?.let { "\${it.toInt()}cm" } ?: "—"
+        weatherView?.text = "$weatherIcon $temperature     ≋ $wind     ⛰ $danger     ↕ $snow" """.rstrip(),
+    "monochrome weather glyphs")
+
+replace_once(map_path,
+    """        MONO("High contrast", "◩", 0.0f, 0.96f, 1.12f)
+    }""",
+    """        MONO("High contrast", "◩", 0.0f, 0.96f, 1.12f),
+        TERRAIN("Terrain relief", "△", 0.0f, 1.0f, 1.0f)
+    }""",
+    "terrain map style")
+replace_once(map_path,
+    """            val key = "base/\${tile.z}/\${tile.x}/\${tile.y}"
+            val bitmap = getCachedTile(key)""",
+    """            val key = "base/\${style.name}/\${tile.z}/\${tile.x}/\${tile.y}"
+            val bitmap = getCachedTile(key)""",
+    "style-specific tile cache key")
+replace_once(map_path,
+    """    private fun baseTileUrl(tile: VisibleTile) = "https://tile.openstreetmap.org/\${tile.z}/\${tile.x}/\${tile.y}.png" """.rstrip(),
+    """    private fun baseTileUrl(tile: VisibleTile): String =
+        if (style == Style.TERRAIN) "https://tile.opentopomap.org/\${tile.z}/\${tile.x}/\${tile.y}.png"
+        else "https://tile.openstreetmap.org/\${tile.z}/\${tile.x}/\${tile.y}.png" """.rstrip(),
+    "terrain tile URL")
+replace_once(map_path,
+    """        val attribution = if (drawPistes) "© OpenStreetMap · OpenSnowMap" else "© OpenStreetMap contributors"
+        canvas.drawText(attribution, width - dp(if (drawPistes) 184f else 152f), height - dp(7f), textPaint)""",
+    """        val attribution = when {
+            style == Style.TERRAIN -> "© OpenTopoMap (CC-BY-SA)"
+            drawPistes -> "© OpenStreetMap contributors · OpenSnowMap (CC BY-SA)"
+            else -> "© OpenStreetMap contributors"
+        }
+        canvas.drawText(attribution, width - dp(if (style == Style.TERRAIN) 178f else if (drawPistes) 252f else 152f), height - dp(7f), textPaint)""",
+    "terrain map attribution")
+replace_once(map_path,
+    """    private var location: Pair<Double, Double>? = null
+    private var liftLines: List<LiftLine> = emptyList()""",
+    """    private var location: Pair<Double, Double>? = null
+    private var lastCachePruneAt = 0L
+    private var lastCachePruneLocation: Pair<Double, Double>? = null
+    private var liftLines: List<LiftLine> = emptyList()""",
+    "cache pruning state")
+replace_once(map_path,
+    """        location = lat to lon
+        if (!drawTrack) {""",
+    """        location = lat to lon
+        val lastPruned = lastCachePruneLocation
+        if (lastPruned == null || Geo.distance(lastPruned.first, lastPruned.second, lat, lon) >= 1_000.0 ||
+            System.currentTimeMillis() - lastCachePruneAt > 10L * 60L * 1000L) {
+            lastCachePruneLocation = lat to lon
+            lastCachePruneAt = System.currentTimeMillis()
+            executor.execute { pruneTilesOutsideGpsRange(lat, lon) }
+        }
+        if (!drawTrack) {""",
+    "trigger 30km tile cache pruning")
+replace_once(map_path,
+    """    private fun tileFile(key: String) = File(tileDir, key.replace('/', '_') + ".png")
+    private fun metaFile(key: String) = File(tileDir, key.replace('/', '_') + ".meta")
+
+    private fun requestTile(key: String, url: String) {""",
+    """    private fun tileFile(key: String) = File(tileDir, key.replace('/', '_') + ".png")
+    private fun metaFile(key: String) = File(tileDir, key.replace('/', '_') + ".meta")
+
+    private fun pruneTilesOutsideGpsRange(gpsLat: Double, gpsLon: Double) {
+        try {
+            val files = tileDir.listFiles()?.filter { it.extension == "png" } ?: return
+            val tilePattern = Regex("_(\\\\d+)_(\\\\d+)_(\\\\d+)\\\\.png$")
+            for (file in files) {
+                val match = tilePattern.find(file.name) ?: continue
+                val z = match.groupValues[1].toIntOrNull() ?: continue
+                val x = match.groupValues[2].toIntOrNull() ?: continue
+                val y = match.groupValues[3].toIntOrNull() ?: continue
+                val n = 1 shl z
+                val lon = x.toDouble() / n * 360.0 - 180.0
+                val mercator = Math.PI * (1.0 - 2.0 * (y + 0.5) / n)
+                val lat = Math.toDegrees(atan(sinh(mercator)))
+                if (Geo.distance(gpsLat, gpsLon, lat, lon) > 30_000.0) {
+                    file.delete()
+                    File(tileDir, file.nameWithoutExtension + ".meta").delete()
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun requestTile(key: String, url: String) {""",
+    "30km local tile cache pruning")
+
 print("Applied AGP 9, API 36, map interaction, insets, accessibility and EAWS bulletin fixes.")
 PY
 
