@@ -121,8 +121,8 @@ replace_once(
 )
 replace_once(
     map_path,
-    """        val attribution = if (drawPistes) "© OpenStreetMap · OpenSnowMap" else "© OpenStreetMap contributors"
-        canvas.drawText(attribution, width - dp(if (drawPistes) 184f else 152f), height - dp(7f), textPaint)""",
+    """        val attribution = if (drawPistes) "© OpenStreetMap contributors · OpenSnowMap (CC BY-SA)" else "© OpenStreetMap contributors"
+        canvas.drawText(attribution, width - dp(if (drawPistes) 252f else 152f), height - dp(7f), textPaint)""",
     """        val attribution = if (drawPistes) "© OpenStreetMap contributors · OpenSnowMap (CC BY-SA)" else "© OpenStreetMap contributors"
         canvas.drawText(attribution, width - dp(if (drawPistes) 252f else 152f), height - dp(7f), textPaint)""",
     "map data attribution",
