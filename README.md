@@ -20,7 +20,9 @@ Open the extracted `AlpineLog` folder in Android Studio after applying the compa
 
 ## APK builds
 
-Every push to `main` and every manual workflow dispatch runs the Android build. The debug APK is published as the `AlpineTrack-debug-apk` workflow artifact for 30 days.
+Every push to `main` and every manual workflow dispatch runs the Android build. Every successful build is also published as a persistent prerelease asset under **Releases**. Open the repository's [Releases page](https://github.com/nvdronedude/AlpineTrack/releases) and download `app-debug.apk` from the newest `AlpineTrack debug build`.
+
+The `AlpineTrack-debug-apk` Actions artifact remains available for 30 days as a secondary download.
 
 1. Open the **Actions** tab.
 2. Select **Build Android APK**.
