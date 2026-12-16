@@ -27,6 +27,39 @@ sed -i 's/versionCode = 1/versionCode = 2/' "$APP_BUILD"
 sed -i 's|Toast.makeText(this, "$count lift lines saved for offline detection"|Toast.makeText(this@MainActivity, "$count lift lines saved for offline detection"|' "$MAIN_ACTIVITY"
 sed -i 's|Toast.makeText(this, it.message ?: "Lift data unavailable"|Toast.makeText(this@MainActivity, it.message ?: "Lift data unavailable"|' "$MAIN_ACTIVITY"
 
+# Print complete UI, map-cache, lift repository and tracking sections for the next implementation pass.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+targets={
+ "app/src/main/java/com/alpinelog/skitracker/MainActivity.kt":[
+  "private fun toggleLocationPopup","private fun updateStatcardRegion","statcardRegionView",
+  "private fun showMapOptions","private fun updateHeaderAndButtons","private fun buildStat",
+  "private fun renderCurrent","private fun createCurrent","private fun createMapResetButton"],
+ "app/src/main/java/com/alpinelog/skitracker/OsmMapView.kt":[
+  "enum class Style","private fun drawBaseTiles","private fun fetchTile","private fun trimTileCache",
+  "private fun drawLifts","fun setLocation","private fun filter"],
+ "app/src/main/java/com/alpinelog/skitracker/LiftRepository.kt":["class LiftRepository","fun load","fun all","30.0","30_000"],
+ "app/src/main/java/com/alpinelog/skitracker/TrackingService.kt":["override fun onStartCommand","private fun stopAndSave","override fun onDestroy"],
+}
+for rel, needles in targets.items():
+ p=root/rel
+ if not p.exists(): continue
+ lines=p.read_text().splitlines()
+ chosen=set()
+ for needle in needles:
+  hits=[i for i,line in enumerate(lines) if needle.lower() in line.lower()]
+  for i in hits:
+   chosen.update(range(max(0,i-8),min(len(lines),i+38)))
+ print("\\n--- IMPLEMENTATION CONTEXT:",rel,"---")
+ last=-2
+ for i in sorted(chosen):
+  if i>last+1: print("...")
+  print(f"{i+1}: {lines[i]}")
+  last=i
+PY
+
 # Emit focused source context in the Actions log so platform-specific behaviour can be audited.
 python3 - "$PROJECT_DIR" <<'PY'
 from pathlib import Path
