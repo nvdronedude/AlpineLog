@@ -313,16 +313,16 @@ replace_once(map_path,
     }""",
     "terrain map style")
 replace_once(map_path,
-    """            val key = "base/\${tile.z}/\${tile.x}/\${tile.y}"
+    """            val key = "base/${tile.z}/${tile.x}/${tile.y}"
             val bitmap = getCachedTile(key)""",
-    """            val key = "base/\${style.name}/\${tile.z}/\${tile.x}/\${tile.y}"
+    """            val key = "base/${style.name}/${tile.z}/${tile.x}/${tile.y}"
             val bitmap = getCachedTile(key)""",
     "style-specific tile cache key")
 replace_once(map_path,
-    """    private fun baseTileUrl(tile: VisibleTile) = "https://tile.openstreetmap.org/\${tile.z}/\${tile.x}/\${tile.y}.png" """.rstrip(),
+    """    private fun baseTileUrl(tile: VisibleTile) = "https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png" """.rstrip(),
     """    private fun baseTileUrl(tile: VisibleTile): String =
-        if (style == Style.TERRAIN) "https://tile.opentopomap.org/\${tile.z}/\${tile.x}/\${tile.y}.png"
-        else "https://tile.openstreetmap.org/\${tile.z}/\${tile.x}/\${tile.y}.png" """.rstrip(),
+        if (style == Style.TERRAIN) "https://tile.opentopomap.org/${tile.z}/${tile.x}/${tile.y}.png"
+        else "https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png" """.rstrip(),
     "terrain tile URL")
 replace_once(map_path,
     """        val attribution = if (drawPistes) "© OpenStreetMap · OpenSnowMap" else "© OpenStreetMap contributors"
