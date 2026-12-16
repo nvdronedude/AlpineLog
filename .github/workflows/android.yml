@@ -31,8 +31,8 @@ jobs:
         with:
           packages: ''
 
-      - name: Install Android 17 SDK
-        run: sdkmanager --channel=3 "platforms;android-37" "build-tools;37.0.0"
+      - name: Install Android 16 stable SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - name: Reassemble compressed source archive
         run: |
@@ -41,7 +41,12 @@ jobs:
           tar -xJf "$RUNNER_TEMP/AlpineLog-source.tar.xz" -C "$RUNNER_TEMP/alpinetrack-source"
 
       - name: Build debug APK
-        run: gradle --no-daemon -p "$RUNNER_TEMP/alpinetrack-source/AlpineLog" assembleDebug
+        run: |
+          PROJECT_DIR="$RUNNER_TEMP/alpinetrack-source/AlpineLog"
+          # The app does not use API 37-only calls. Use API 36 stable for a reproducible
+          # compatibility build that also installs on Android 17.
+          sed -i 's/compileSdk = 37/compileSdk = 36/' "$PROJECT_DIR/app/build.gradle.kts"
+          gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
 
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v7
