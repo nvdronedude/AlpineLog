@@ -4,9 +4,18 @@
 
 ## Source project
 
-The complete Android Studio project is stored in [AlpineLog-source.tar.xz](./AlpineLog-source.tar.xz). Download and extract it, then open the extracted `AlpineLog` folder in Android Studio.
+The Android Studio source project is kept in the `source-archive/` folder as four base64-encoded chunks of one compressed tar archive. This avoids committing an unpacked build tree while preserving the complete source. The build workflow reassembles the archive automatically.
 
-The source includes GPS recording with a foreground location service, skiing/lift/waiting/manual activity classification, compact local track storage, session statistics, OpenStreetMap-based map tiles and lift overlays, and cached weather display.
+To download and extract the source locally:
+
+```bash
+git clone https://github.com/nvdronedude/AlpineTrack.git
+cd AlpineTrack
+cat source-archive/alpinelog-*.b64 | base64 --decode > AlpineLog-source.tar.xz
+tar -xJf AlpineLog-source.tar.xz
+```
+
+Open the extracted `AlpineLog` folder in Android Studio.
 
 ## APK builds
 
@@ -31,4 +40,4 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Important limitations
 
-This is an initial implementation and has not yet been field-validated on Android 16 or 17. Activity detection is heuristic; review and manually correct classifications when needed. Peak G is an estimate based on phone acceleration and phone placement. The avalanche shortcut opens the European bulletin map and must not be used as a substitute for official local avalanche forecasts.
+This initial implementation has not yet been field-validated on Android 16 or 17. Activity detection is heuristic; review and manually correct classifications when needed. Peak G is an estimate based on phone acceleration and phone placement. The avalanche shortcut is not a verified danger-level reading for the current coordinates; always consult the official local avalanche bulletin.
