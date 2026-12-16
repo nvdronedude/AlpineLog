@@ -290,11 +290,7 @@ replace_once(main_path,
         regionParams.setMargins(dp(20), dp(94), dp(20), 0)""",
     "statcard region spacing and tap colour")
 replace_once(main_path,
-    """        val weatherIcon = weather?.let { WeatherRepository.conditionIcon(it.weatherCode) } ?: "☁"
-        val wind = weather?.let { "\${it.windKmh.toInt()}" } ?: "—"
-        val danger = regionSnapshot?.dangerLevel?.toString() ?: "—"
-        val snow = weather?.snowDepthCm?.let { "\${it.toInt()}cm" } ?: "—"
-        weatherView?.text = "$weatherIcon $temperature     ≋ $wind     ⛰ $danger     ↕ $snow" """.rstrip(),
+    """        val weatherIcon = weather?.let { WeatherRepository.conditionIcon(it.weatherCode) } ?: "☁"""",
     """        val weatherIcon = weather?.let {
             when (it.weatherCode) {
                 0 -> "☀︎"
@@ -306,11 +302,7 @@ replace_once(main_path,
                 in 95..99 -> "ϟ"
                 else -> "☁︎"
             }
-        } ?: "☁︎"
-        val wind = weather?.let { "\${it.windKmh.toInt()}" } ?: "—"
-        val danger = regionSnapshot?.dangerLevel?.toString() ?: "—"
-        val snow = weather?.snowDepthCm?.let { "\${it.toInt()}cm" } ?: "—"
-        weatherView?.text = "$weatherIcon $temperature     ≋ $wind     ⛰ $danger     ↕ $snow" """.rstrip(),
+        } ?: "☁︎"""",
     "monochrome weather glyphs")
 
 replace_once(map_path,
