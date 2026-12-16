@@ -104,6 +104,54 @@ replace_once(
 )
 replace_once(
     avalanche_path,
+    """import java.time.OffsetDateTime
+""",
+    """import java.time.OffsetDateTime
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+""",
+    "daily bulletin date imports",
+)
+replace_once(
+    avalanche_path,
+    """        return null
+    }
+
+    private fun bulletinCode(regionId: String): String {""",
+    """        // Fall back to the current-day regional page if the legacy CAAML feed is stale.
+        return loadSimpleDanger(bulletinCode(regionId))
+    }
+
+    private fun loadSimpleDanger(regionCode: String): Pair<Int, Long>? {
+        val today = LocalDate.now()
+        val date = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val url = "https://avalanche.report/simple/$date/${regionCode}_en.html"
+        return try {
+            val html = fetchText(url, 10_000, 18_000)
+            val visibleText = html
+                .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
+                .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
+                .replace(Regex("<[^>]+>"), " ")
+                .replace("&nbsp;", " ")
+                .replace("&mdash;", "—")
+                .replace("&ndash;", "–")
+                .replace("&amp;", "&")
+            val levels = Regex("Danger\\\\s+Level\\\\s*([1-5])", RegexOption.IGNORE_CASE)
+                .findAll(visibleText)
+                .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }
+                .toList()
+            val level = levels.maxOrNull() ?: return null
+            val validUntil = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            if (validUntil <= System.currentTimeMillis()) null else level to validUntil
+        } catch (_: Exception) { null }
+    }
+
+    private fun bulletinCode(regionId: String): String {""",
+    "current-day simple bulletin fallback",
+)
+replace_once(
+    avalanche_path,
     """            val id = props.optString("id", props.optString("regionID", ""))
             if (id.isBlank()) continue""",
     """            val id = listOf(
