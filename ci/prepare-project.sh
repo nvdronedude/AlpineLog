@@ -64,8 +64,14 @@ replace_once(
 )
 replace_once(
     main_path,
-    """        if (Build.VERSION.SDK_INT >= 29) window.setDecorFitsSystemWindows(false)""",
-    """        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)""",
+    """        if (Build.VERSION.SDK_INT >= 29) {
+            window.setDecorFitsSystemWindows(false)
+            window.isNavigationBarContrastEnforced = false
+        }""",
+    """        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.isNavigationBarContrastEnforced = false
+        }""",
     "edge-to-edge platform gate",
 )
 replace_once(
