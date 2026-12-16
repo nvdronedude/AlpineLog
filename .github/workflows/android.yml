@@ -40,13 +40,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/alpinetrack-source"
           tar -xJf "$RUNNER_TEMP/AlpineLog-source.tar.xz" -C "$RUNNER_TEMP/alpinetrack-source"
 
+      - name: Apply AGP 9 built-in Kotlin compatibility patch
+        run: bash ci/prepare-project.sh "$RUNNER_TEMP/alpinetrack-source/AlpineLog"
+
       - name: Build debug APK
-        run: |
-          PROJECT_DIR="$RUNNER_TEMP/alpinetrack-source/AlpineLog"
-          # The app does not use API 37-only calls. Use API 36 stable for a reproducible
-          # compatibility build that also installs on Android 17.
-          sed -i 's/compileSdk = 37/compileSdk = 36/' "$PROJECT_DIR/app/build.gradle.kts"
-          gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
+        run: gradle --no-daemon -p "$RUNNER_TEMP/alpinetrack-source/AlpineLog" assembleDebug
 
       - name: Upload installable debug APK
         uses: actions/upload-artifact@v7
