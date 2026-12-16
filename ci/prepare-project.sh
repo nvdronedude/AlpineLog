@@ -27,6 +27,38 @@ sed -i 's/versionCode = 1/versionCode = 2/' "$APP_BUILD"
 sed -i 's|Toast.makeText(this, "$count lift lines saved for offline detection"|Toast.makeText(this@MainActivity, "$count lift lines saved for offline detection"|' "$MAIN_ACTIVITY"
 sed -i 's|Toast.makeText(this, it.message ?: "Lift data unavailable"|Toast.makeText(this@MainActivity, it.message ?: "Lift data unavailable"|' "$MAIN_ACTIVITY"
 
+# Emit focused source context in the Actions log so platform-specific behaviour can be audited.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+targets=[
+ ("app/src/main/java/com/alpinelog/skitracker/MainActivity.kt",
+  ["crossButton","PopupWindow","popup","weather","Weather","statCard","statcard","regionName","region","lift","liftLine","layer","snow","emoji","emoji","TextView"]),
+ ("app/src/main/java/com/alpinelog/skitracker/OsmMapView.kt",
+  ["lift","Lift","tile","cache","drawPistes","terrain","hillshade","zoom","onTouchEvent"]),
+ ("app/src/main/java/com/alpinelog/skitracker/TrackingService.kt",
+  ["startForeground","PARTIAL_WAKE_LOCK","WakeLock","requestLocationUpdates","foregroundServiceType","onStartCommand","onTaskRemoved"]),
+ ("app/src/main/AndroidManifest.xml",
+  ["FOREGROUND_SERVICE","WAKE_LOCK","ACCESS_BACKGROUND_LOCATION","TrackingService","foregroundServiceType"]),
+ ("app/build.gradle.kts", ["android {","defaultConfig","signingConfigs","buildTypes","applicationId","versionCode"]),
+]
+for rel, terms in targets:
+ p=root/rel
+ if not p.exists(): continue
+ lines=p.read_text().splitlines()
+ chosen=set()
+ for i,line in enumerate(lines):
+  if any(t.lower() in line.lower() for t in terms):
+   chosen.update(range(max(0,i-2),min(len(lines),i+4)))
+ print("\n--- SOURCE AUDIT:",rel,"---")
+ last=-2
+ for i in sorted(chosen):
+  if i>last+1: print("...")
+  print(f"{i+1}: {lines[i]}")
+  last=i
+PY
+
 # Apply small integration and accessibility corrections to the packed source.
 python3 - "$MAIN_ACTIVITY" "$MAP_VIEW" "$AVALANCHE" <<'PY'
 from pathlib import Path
