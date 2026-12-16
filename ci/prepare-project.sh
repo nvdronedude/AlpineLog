@@ -290,8 +290,8 @@ replace_once(main_path,
         regionParams.setMargins(dp(20), dp(94), dp(20), 0)""",
     "statcard region spacing and tap colour")
 replace_once(main_path,
-    """        val weatherIcon = weather?.let { WeatherRepository.conditionIcon(it.weatherCode) } ?: "☁"""",
-    """        val weatherIcon = weather?.let {
+    '''        val weatherIcon = weather?.let { WeatherRepository.conditionIcon(it.weatherCode) } ?: "☁"''',
+    '''        val weatherIcon = weather?.let {
             when (it.weatherCode) {
                 0 -> "☀︎"
                 1, 2 -> "◐"
@@ -302,7 +302,7 @@ replace_once(main_path,
                 in 95..99 -> "ϟ"
                 else -> "☁︎"
             }
-        } ?: "☁︎"""",
+        } ?: "☁︎"''',
     "monochrome weather glyphs")
 
 replace_once(map_path,
