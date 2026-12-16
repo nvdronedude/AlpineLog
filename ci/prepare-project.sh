@@ -325,8 +325,8 @@ replace_once(map_path,
         else "https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png" """.rstrip(),
     "terrain tile URL")
 replace_once(map_path,
-    """        val attribution = if (drawPistes) "© OpenStreetMap · OpenSnowMap" else "© OpenStreetMap contributors"
-        canvas.drawText(attribution, width - dp(if (drawPistes) 184f else 152f), height - dp(7f), textPaint)""",
+    """        val attribution = if (drawPistes) "© OpenStreetMap contributors · OpenSnowMap (CC BY-SA)" else "© OpenStreetMap contributors"
+        canvas.drawText(attribution, width - dp(if (drawPistes) 252f else 152f), height - dp(7f), textPaint)""",
     """        val attribution = when {
             style == Style.TERRAIN -> "© OpenTopoMap (CC-BY-SA)"
             drawPistes -> "© OpenStreetMap contributors · OpenSnowMap (CC BY-SA)"
