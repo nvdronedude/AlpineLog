@@ -13,9 +13,10 @@ git clone https://github.com/nvdronedude/AlpineTrack.git
 cd AlpineTrack
 cat source-archive/alpinelog-*.b64 | base64 --decode > AlpineLog-source.tar.xz
 tar -xJf AlpineLog-source.tar.xz
+bash ci/prepare-project.sh AlpineLog
 ```
 
-Open the extracted `AlpineLog` folder in Android Studio. The source project is configured for Android 17 (API 37); use an Android Studio version that supports the Android 17 preview SDK to build it unchanged. The CI compatibility build uses stable API 36 because the app does not call API 37-only features. Android's migration guidance says apps can generally be tested on Android 17 without changing their compile or target SDK.
+Open the extracted `AlpineLog` folder in Android Studio after applying the compatibility script. The script migrates the project to AGP 9 built-in Kotlin by removing the old external Kotlin Android plugin and obsolete Kotlin DSL option.
 
 ## APK builds
 
@@ -30,7 +31,7 @@ The debug APK is suitable for personal installation. It is debug-signed, not a P
 
 ## Build locally
 
-The project uses JDK 17, Gradle 9.3.1, Android Gradle Plugin 9.1.1, Kotlin 2.2.10, and Android SDK Platform 37. Run:
+The project uses JDK 17, Gradle 9.3.1, Android Gradle Plugin 9.1.1 and Android SDK Platform 36 for the reproducible CI build. After extracting the source and running the compatibility script above, run:
 
 ```bash
 gradle --no-daemon assembleDebug
