@@ -40,7 +40,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/alpinetrack-source"
           tar -xJf "$RUNNER_TEMP/AlpineLog-source.tar.xz" -C "$RUNNER_TEMP/alpinetrack-source"
 
-      - name: Apply AGP 9 built-in Kotlin compatibility patch
+      - name: Prepare project for CI
         run: bash ci/prepare-project.sh "$RUNNER_TEMP/alpinetrack-source/AlpineLog"
 
       - name: Build debug APK
@@ -54,7 +54,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish persistent GitHub Release
+      - name: Publish numbered GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APK_PATH: ${{ runner.temp }}/alpinetrack-source/AlpineLog/app/build/outputs/apk/debug/app-debug.apk
@@ -63,4 +63,18 @@ jobs:
             --repo nvdronedude/AlpineTrack \
             --title "AlpineTrack debug build ${GITHUB_RUN_NUMBER}" \
             --notes "Automated personal-use debug APK. Built from commit ${GITHUB_SHA}. Android 16 stable SDK (API 36); minimum Android 8.0. Not tested on a physical device." \
+            --prerelease
+
+      - name: Refresh stable latest APK download link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APK_PATH: ${{ runner.temp }}/alpinetrack-source/AlpineLog/app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          gh release delete latest-apk --yes --cleanup-tag --repo nvdronedude/AlpineTrack 2>/dev/null || true
+          gh api --method DELETE repos/nvdronedude/AlpineTrack/git/refs/tags/latest-apk >/dev/null 2>&1 || true
+          gh release create latest-apk "$APK_PATH" \
+            --repo nvdronedude/AlpineTrack \
+            --target "$GITHUB_SHA" \
+            --title "AlpineTrack latest APK" \
+            --notes "Latest automatically built personal-use debug APK. Built from commit ${GITHUB_SHA}. Android 16 stable SDK (API 36); minimum Android 8.0. Not tested on a physical device." \
             --prerelease

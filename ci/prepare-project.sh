@@ -6,23 +6,138 @@ ROOT_BUILD="$PROJECT_DIR/build.gradle.kts"
 APP_BUILD="$PROJECT_DIR/app/build.gradle.kts"
 PROPERTIES="$PROJECT_DIR/gradle.properties"
 MAIN_ACTIVITY="$PROJECT_DIR/app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+MAP_VIEW="$PROJECT_DIR/app/src/main/java/com/alpinelog/skitracker/OsmMapView.kt"
+AVALANCHE="$PROJECT_DIR/app/src/main/java/com/alpinelog/skitracker/AvalancheRepository.kt"
 
-for file in "$ROOT_BUILD" "$APP_BUILD" "$PROPERTIES" "$MAIN_ACTIVITY"; do
+for file in "$ROOT_BUILD" "$APP_BUILD" "$PROPERTIES" "$MAIN_ACTIVITY" "$MAP_VIEW" "$AVALANCHE"; do
   test -f "$file" || { echo "Missing expected project file: $file" >&2; exit 2; }
 done
 
 # AGP 9.x provides built-in Kotlin. Do not apply org.jetbrains.kotlin.android separately.
 sed -i '/id("org.jetbrains.kotlin.android")/d' "$ROOT_BUILD" "$APP_BUILD"
-
-# The old android.kotlinOptions DSL is not used with AGP's built-in Kotlin.
 sed -i '/kotlinOptions[[:space:]]*{/d' "$APP_BUILD"
-
-# Re-enable AGP 9.x built-in Kotlin (the original project had explicitly opted out).
 sed -i '/^android\.builtInKotlin=false$/d' "$PROPERTIES"
 sed -i '/^# Keep the Kotlin Android Gradle plugin path/d' "$PROPERTIES"
 
-# The nested apply{} scope makes "this" a TextView, not the Activity Context.
+# Use the stable API 36 platform installed by the CI workflow.
+sed -i 's/compileSdk = 37/compileSdk = 36/' "$APP_BUILD"
+sed -i 's/versionCode = 1/versionCode = 2/' "$APP_BUILD"
+
+# Fix old nested apply{} scope where "this" is a TextView rather than Activity Context.
 sed -i 's|Toast.makeText(this, "$count lift lines saved for offline detection"|Toast.makeText(this@MainActivity, "$count lift lines saved for offline detection"|' "$MAIN_ACTIVITY"
 sed -i 's|Toast.makeText(this, it.message ?: "Lift data unavailable"|Toast.makeText(this@MainActivity, it.message ?: "Lift data unavailable"|' "$MAIN_ACTIVITY"
 
-echo "Applied AGP 9 built-in Kotlin migration and Activity-context fixes."
+# Apply small integration and accessibility corrections to the packed source.
+python3 - "$MAIN_ACTIVITY" "$MAP_VIEW" "$AVALANCHE" <<'PY'
+from pathlib import Path
+import sys
+
+main_path, map_path, avalanche_path = map(Path, sys.argv[1:])
+
+def replace_once(path, old, new, description):
+    content = path.read_text()
+    if old not in content:
+        if new in content:
+            return
+        raise SystemExit(f"Could not apply expected patch: {description}")
+    path.write_text(content.replace(old, new, 1))
+
+replace_once(
+    map_path,
+    """            if (e1 == null || !hasCenter) return false
+            val c = worldPixel(centerLat, centerLon, zoom)
+            val updated = pixelCoordinate(c.first - distanceX, c.second - distanceY, zoom)""",
+    """            if (e1 == null || !hasCenter || scaleDetector.isInProgress) return false
+            val c = worldPixel(centerLat, centerLon, zoom)
+            // Move the geographic centre opposite to the finger drag, so the map
+            // content follows the user's finger as expected.
+            val updated = pixelCoordinate(c.first + distanceX, c.second + distanceY, zoom)""",
+    "map drag direction",
+)
+replace_once(
+    map_path,
+    """        val attribution = if (drawPistes) "© OpenStreetMap · OpenSnowMap" else "© OpenStreetMap contributors"
+        canvas.drawText(attribution, width - dp(if (drawPistes) 184f else 152f), height - dp(7f), textPaint)""",
+    """        val attribution = if (drawPistes) "© OpenStreetMap contributors · OpenSnowMap (CC BY-SA)" else "© OpenStreetMap contributors"
+        canvas.drawText(attribution, width - dp(if (drawPistes) 252f else 152f), height - dp(7f), textPaint)""",
+    "map data attribution",
+)
+replace_once(
+    main_path,
+    """        if (Build.VERSION.SDK_INT >= 29) window.setDecorFitsSystemWindows(false)""",
+    """        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)""",
+    "edge-to-edge platform gate",
+)
+replace_once(
+    main_path,
+    """        if (Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener""",
+    """        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener""",
+    "window inset listener API gate",
+)
+replace_once(
+    main_path,
+    """        if (Build.VERSION.SDK_INT >= 35) root.requestApplyInsets()""",
+    """        if (Build.VERSION.SDK_INT >= 30) root.requestApplyInsets()""",
+    "request window insets API gate",
+)
+replace_once(
+    main_path,
+    """        crossButton = text("+", 38f, Color.WHITE, true).apply {""",
+    """        crossButton = text("+", 38f, RED, true).apply {""",
+    "plus button foreground",
+)
+replace_once(
+    main_path,
+    """            background = rounded(RED, 50)
+            elevation = dp(6).toFloat()""",
+    """            background = rounded(Color.WHITE, 50)
+            elevation = dp(6).toFloat()""",
+    "white plus button background",
+)
+replace_once(
+    avalanche_path,
+    """            val id = props.optString("id", props.optString("regionID", ""))
+            if (id.isBlank()) continue""",
+    """            val id = listOf(
+                props.optString("id"),
+                props.optString("regionID"),
+                props.optString("region_id"),
+                props.optString("regionId"),
+                feature.optString("id")
+            ).firstOrNull { it.isNotBlank() } ?: continue""",
+    "EAWS GeoJSON region ID fields",
+)
+replace_once(
+    avalanche_path,
+    """    private fun bulletinCode(regionId: String): String {
+        val parts = regionId.split('-')
+        return when {
+            parts.size >= 3 && parts[0] == "IT" -> parts.take(3).joinToString("-")
+            parts.size >= 2 && parts[0] == "AT" -> parts.take(2).joinToString("-")
+            parts.size >= 2 && parts[0] == "IT" -> parts.take(2).joinToString("-")
+            else -> parts.firstOrNull() ?: regionId
+        }
+    }""",
+    """    private fun bulletinCode(regionId: String): String {
+        val parts = regionId.split('-')
+        return when {
+            parts.firstOrNull() == "AT" -> parts.take(2).joinToString("-")
+            parts.firstOrNull() == "IT" && parts.getOrNull(1) == "32" -> parts.take(3).joinToString("-")
+            parts.firstOrNull() == "IT" && parts.getOrNull(1) == "25" && parts.getOrNull(2) == "SO" -> parts.take(4).joinToString("-")
+            parts.firstOrNull() == "IT" -> parts.take(2).joinToString("-")
+            parts.take(3) == listOf("ES", "CT", "L") -> parts.take(3).joinToString("-")
+            parts.firstOrNull() == "ES" -> parts.take(2).joinToString("-")
+            parts.take(2) == listOf("DE", "BY") -> parts.take(2).joinToString("-")
+            parts.firstOrNull() == "PL" && parts.getOrNull(1) == "12" -> parts.take(2).joinToString("-")
+            else -> parts.firstOrNull() ?: regionId
+        }
+    }""",
+    "country-specific CAAML bulletin IDs",
+)
+
+print("Applied AGP 9, API 36, map interaction, insets, accessibility and EAWS bulletin fixes.")
+PY
+
+echo "Android source preparation complete."
