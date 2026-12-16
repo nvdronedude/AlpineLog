@@ -5,8 +5,9 @@ PROJECT_DIR="${1:?Usage: prepare-project.sh <extracted-project-directory>}"
 ROOT_BUILD="$PROJECT_DIR/build.gradle.kts"
 APP_BUILD="$PROJECT_DIR/app/build.gradle.kts"
 PROPERTIES="$PROJECT_DIR/gradle.properties"
+MAIN_ACTIVITY="$PROJECT_DIR/app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
 
-for file in "$ROOT_BUILD" "$APP_BUILD" "$PROPERTIES"; do
+for file in "$ROOT_BUILD" "$APP_BUILD" "$PROPERTIES" "$MAIN_ACTIVITY"; do
   test -f "$file" || { echo "Missing expected project file: $file" >&2; exit 2; }
 done
 
@@ -20,4 +21,8 @@ sed -i '/kotlinOptions[[:space:]]*{/d' "$APP_BUILD"
 sed -i '/^android\.builtInKotlin=false$/d' "$PROPERTIES"
 sed -i '/^# Keep the Kotlin Android Gradle plugin path/d' "$PROPERTIES"
 
-echo "Applied AGP 9 built-in Kotlin migration."
+# The nested apply{} scope makes "this" a TextView, not the Activity Context.
+sed -i 's|Toast.makeText(this, "$count lift lines saved for offline detection"|Toast.makeText(this@MainActivity, "$count lift lines saved for offline detection"|' "$MAIN_ACTIVITY"
+sed -i 's|Toast.makeText(this, it.message ?: "Lift data unavailable"|Toast.makeText(this@MainActivity, it.message ?: "Lift data unavailable"|' "$MAIN_ACTIVITY"
+
+echo "Applied AGP 9 built-in Kotlin migration and Activity-context fixes."
