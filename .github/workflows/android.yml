@@ -32,10 +32,11 @@ jobs:
       - name: Install Android 17 SDK
         run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
 
-      - name: Extract Android source
+      - name: Reassemble compressed source archive
         run: |
+          cat source-archive/alpinelog-*.b64 | base64 --decode > "$RUNNER_TEMP/AlpineLog-source.tar.xz"
           mkdir -p "$RUNNER_TEMP/alpinetrack-source"
-          tar -xJf AlpineLog-source.tar.xz -C "$RUNNER_TEMP/alpinetrack-source"
+          tar -xJf "$RUNNER_TEMP/AlpineLog-source.tar.xz" -C "$RUNNER_TEMP/alpinetrack-source"
 
       - name: Build debug APK
         run: gradle --no-daemon -p "$RUNNER_TEMP/alpinetrack-source/AlpineLog" assembleDebug
