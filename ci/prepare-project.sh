@@ -495,7 +495,7 @@ replace_once(main_path,
                 root.findViewWithTag<View>("reset_map_btn")?.visibility =
                     if (statcardScreenshotMode || !isViewChanged()) View.GONE else View.VISIBLE
             }
-            post { offsetTrackViewUp(dp(62f)) }
+            post { offsetTrackViewUp(62f * resources.displayMetrics.density) }
         }""",
     "stat-card map screenshot toggle and vertical framing")
 replace_once(map_path,
