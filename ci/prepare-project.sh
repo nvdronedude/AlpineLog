@@ -390,4 +390,207 @@ replace_once(map_path,
 print("Applied AGP 9, API 36, map interaction, insets, accessibility and EAWS bulletin fixes.")
 PY
 
+
+# Apply the requested stat-card, map navigation and launcher branding refinements.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import re, sys
+
+root = Path(sys.argv[1])
+main_path = root / "app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+map_path = root / "app/src/main/java/com/alpinelog/skitracker/OsmMapView.kt"
+manifest_path = root / "app/src/main/AndroidManifest.xml"
+
+def replace_once(path, old, new, description):
+    content = path.read_text()
+    if old not in content:
+        if new in content:
+            return
+        raise SystemExit(f"Could not apply expected patch: {description}")
+    path.write_text(content.replace(old, new, 1))
+
+# Remove only the unusable highest zoom. OpenTopoMap's useful maximum is 17.
+map_text = map_path.read_text()
+map_text = map_text.replace("coerceIn(9, 18)", "coerceIn(9, 17)")
+map_text = map_text.replace("coerceIn(9,18)", "coerceIn(9,17)")
+map_text = map_text.replace("coerceAtMost(18)", "coerceAtMost(17)")
+if "coerceIn(9, 18)" in map_text or "coerceAtMost(18)" in map_text:
+    raise SystemExit("Could not lower the maximum map zoom")
+map_path.write_text(map_text)
+
+# Terrain becomes the initial style, while existing user-selected styles remain intact.
+replace_once(map_path,
+    "private var style = Style.SOFT",
+    "private var style = Style.TERRAIN",
+    "default map style")
+main_text = main_path.read_text()
+style_start = main_text.find("private fun savedMapStyle")
+if style_start < 0:
+    raise SystemExit("Could not find savedMapStyle()")
+style_end = main_text.find("\n    }", style_start)
+if style_end < 0:
+    raise SystemExit("Could not locate end of savedMapStyle()")
+style_block = main_text[style_start:style_end]
+updated_style_block = style_block.replace("OsmMapView.Style.SOFT", "OsmMapView.Style.TERRAIN")
+updated_style_block = updated_style_block.replace('"SOFT"', '"TERRAIN"')
+if updated_style_block == style_block:
+    raise SystemExit("Could not identify savedMapStyle() default")
+main_path.write_text(main_text[:style_start] + updated_style_block + main_text[style_end:])
+
+# Keep the stat-card title comfortably below the date header.
+replace_once(main_path,
+    "val regionParams = FrameLayout.LayoutParams(-1, dp(38), Gravity.TOP)\n        regionParams.setMargins(dp(16), dp(84), dp(16), 0)",
+    "val regionParams = FrameLayout.LayoutParams(-1, dp(42), Gravity.TOP)\n        regionParams.setMargins(dp(16), dp(108), dp(16), 0)",
+    "stat-card region spacing")
+replace_once(main_path,
+    "createMapResetButton(map, topMarginDp = 142)",
+    "createMapResetButton(map, topMarginDp = 166)",
+    "stat-card map alignment button position")
+replace_once(main_path,
+    'setTop("reset_map_btn", if (page == Page.HOME) 234 else 142)',
+    'setTop("reset_map_btn", if (page == Page.HOME) 234 else 166)',
+    "stat-card map alignment button inset position")
+replace_once(main_path,
+    'setTop("statcard_region", 84)',
+    'setTop("statcard_region", 108)',
+    "stat-card region inset position")
+
+# A long press on the stat-card map toggles a clean screenshot view.
+replace_once(main_path,
+    "private var statcardRegionTrackId: String? = null",
+    "private var statcardRegionTrackId: String? = null\n    private var statcardScreenshotMode = false",
+    "stat-card screenshot mode state")
+replace_once(map_path,
+    "private var viewChangedListener: ((Boolean) -> Unit)? = null",
+    "private var viewChangedListener: ((Boolean) -> Unit)? = null\n    private var longPressListener: (() -> Unit)? = null",
+    "map long-press callback state")
+replace_once(map_path,
+    "fun setOnViewChangedListener(listener: ((Boolean) -> Unit)?) { viewChangedListener = listener }",
+    "fun setOnViewChangedListener(listener: ((Boolean) -> Unit)?) { viewChangedListener = listener }\n    fun setOnLongPressListener(listener: (() -> Unit)?) { longPressListener = listener }",
+    "map long-press callback setter")
+replace_once(map_path,
+    """        override fun onDoubleTap(e: MotionEvent): Boolean {
+            zoomAround((zoom + 1).coerceAtMost(17), e.x, e.y)
+            return true
+        }""",
+    """        override fun onLongPress(e: MotionEvent) {
+            longPressListener?.invoke()
+        }
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            zoomAround((zoom + 1).coerceAtMost(17), e.x, e.y)
+            return true
+        }""",
+    "map long-press gesture handler")
+
+replace_once(main_path,
+    """            showTrack(currentTrack?.points ?: emptyList(), tracking)
+        }""",
+    """            showTrack(currentTrack?.points ?: emptyList(), tracking)
+            statcardScreenshotMode = false
+            setOnLongPressListener {
+                statcardScreenshotMode = !statcardScreenshotMode
+                val visibility = if (statcardScreenshotMode) View.GONE else View.VISIBLE
+                root.findViewWithTag<View>("track_header")?.visibility = visibility
+                root.findViewWithTag<View>("statcard_card")?.visibility = visibility
+                root.findViewWithTag<View>("reset_map_btn")?.visibility =
+                    if (statcardScreenshotMode || !isViewChanged()) View.GONE else View.VISIBLE
+            }
+            post { offsetTrackViewUp(dp(62f)) }
+        }""",
+    "stat-card map screenshot toggle and vertical framing")
+replace_once(map_path,
+    """    fun resetView() {
+        centerLat = defaultLat; centerLon = defaultLon; zoom = defaultZoom
+        followLocation = !drawTrack
+        setViewChanged(false)
+        invalidate()
+    }""",
+    """    fun resetView() {
+        centerLat = defaultLat; centerLon = defaultLon; zoom = defaultZoom
+        followLocation = !drawTrack
+        setViewChanged(false)
+        invalidate()
+    }
+
+    // Shift the map camera south so the recorded route sits higher in the
+    // unobstructed area above the statistics card.
+    fun offsetTrackViewUp(pixels: Float) {
+        if (!drawTrack || !hasCenter || !pixels.isFinite()) return
+        val center = worldPixel(centerLat, centerLon, zoom)
+        val shifted = pixelCoordinate(center.first, center.second + pixels, zoom)
+        centerLat = shifted.first
+        centerLon = shifted.second
+        defaultLat = centerLat
+        defaultLon = centerLon
+        invalidate()
+    }""",
+    "stat-card track framing offset")
+replace_once(main_path,
+    "map.setOnViewChangedListener { changed -> reset.visibility = if (changed) View.VISIBLE else View.GONE }",
+    "map.setOnViewChangedListener { changed -> reset.visibility = if (changed && !(page == Page.CURRENT && statcardScreenshotMode)) View.VISIBLE else View.GONE }",
+    "keep alignment indicator hidden in screenshot mode")
+
+# Use a recognisable map/settings glyph and round the map-style dialog.
+replace_once(main_path,
+    'val layers = text("▤", 29f, BLACK, true)',
+    'val layers = text("⚙", 27f, BLACK, true)',
+    "map settings icon")
+replace_once(main_path,
+    "dialog?.show()\n    }\n\n    private fun showTrackMap",
+    "dialog?.show()\n        dialog?.window?.setBackgroundDrawable(rounded(Color.WHITE, 24))\n    }\n\n    private fun showTrackMap",
+    "rounded map settings popup")
+
+# Android launcher icon only: charcoal tile, white mountain range, red location pin.
+app = root / "app/src/main"
+drawable = app / "res/drawable"
+mipmap = app / "res/mipmap-anydpi-v26"
+values = app / "res/values"
+drawable.mkdir(parents=True, exist_ok=True)
+mipmap.mkdir(parents=True, exist_ok=True)
+values.mkdir(parents=True, exist_ok=True)
+
+(drawable / "ic_launcher_foreground.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M10,82 L37,45 L49,60 L65,34 L98,82 L84,82 L65,54 L49,72 L37,61 L23,82 Z" />
+    <path android:fillColor="#FFE32636"
+        android:pathData="M79,18 C68,18 60,26 60,37 C60,52 79,70 79,70 C79,70 98,52 98,37 C98,26 90,18 79,18 Z" />
+    <path android:fillColor="#FF171717"
+        android:pathData="M79,28 C74,28 70,32 70,37 C70,42 74,46 79,46 C84,46 88,42 88,37 C88,32 84,28 79,28 Z" />
+</vector>
+""")
+(values / "ic_launcher_background.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<resources><color name="ic_launcher_background">#171717</color></resources>
+""")
+(mipmap / "ic_launcher.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+""")
+(mipmap / "ic_launcher_round.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+""")
+
+# Keep the launcher artwork out of the in-app screens.
+manifest = manifest_path.read_text()
+app_tag = re.search(r"<application\b[^>]*>", manifest)
+if not app_tag:
+    raise SystemExit("Could not locate AndroidManifest application element")
+opening = app_tag.group(0)
+if "android:icon=" not in opening:
+    opening = opening[:-1] + ' android:icon="@mipmap/ic_launcher">'
+if "android:roundIcon=" not in opening:
+    opening = opening[:-1] + ' android:roundIcon="@mipmap/ic_launcher_round">'
+manifest = manifest[:app_tag.start()] + opening + manifest[app_tag.end():]
+manifest_path.write_text(manifest)
+
+print("Applied map zoom, terrain default, stat-card screenshot mode, map settings and launcher icon.")
+PY
+
 echo "Android source preparation complete."
