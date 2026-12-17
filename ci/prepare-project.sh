@@ -439,8 +439,8 @@ main_path.write_text(main_text[:style_start] + updated_style_block + main_text[s
 
 # Keep the stat-card title comfortably below the date header.
 replace_once(main_path,
-    "val regionParams = FrameLayout.LayoutParams(-1, dp(38), Gravity.TOP)\n        regionParams.setMargins(dp(16), dp(84), dp(16), 0)",
-    "val regionParams = FrameLayout.LayoutParams(-1, dp(42), Gravity.TOP)\n        regionParams.setMargins(dp(16), dp(108), dp(16), 0)",
+    "val regionParams = FrameLayout.LayoutParams(-1, dp(40), Gravity.TOP)\n        regionParams.setMargins(dp(20), dp(94), dp(20), 0)",
+    "val regionParams = FrameLayout.LayoutParams(-1, dp(44), Gravity.TOP)\n        regionParams.setMargins(dp(20), dp(116), dp(20), 0)",
     "stat-card region spacing")
 replace_once(main_path,
     "createMapResetButton(map, topMarginDp = 142)",
