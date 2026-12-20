@@ -25,12 +25,14 @@ export default {
         body: JSON.stringify({ token, expiresAt: Date.now() + 180 * 24 * 60 * 60 * 1000 }),
       });
       if (!init.ok) return json({ error: "room_init_failed" }, 503);
-      return json({ roomId, token, websocket: `wss://${url.host}/v1/rooms/${roomId}` }, 201);
+      return json({ roomId, token, websocket: `wss://${url.host}/v1/rooms/${roomId}?token=${token}` }, 201);
     }
     const match = url.pathname.match(/^\/v1\/rooms\/([a-f0-9]{32})$/);
     if (match && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       const stub = env.ROOMS.get(env.ROOMS.idFromName(match[1]));
-      return stub.fetch(new Request("https://room.internal/connect", request));
+      const internalUrl = new URL("https://room.internal/connect");
+      internalUrl.search = url.search;
+      return stub.fetch(new Request(internalUrl, request));
     }
     return json({ error: "not_found" }, 404);
   },
