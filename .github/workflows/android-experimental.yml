@@ -34,6 +34,9 @@ jobs:
           cat source-archive/alpinelog-*.b64 | base64 --decode > "$RUNNER_TEMP/AlpineLog-source.tar.xz"
           mkdir -p "$RUNNER_TEMP/alpinetrack-source"
           tar -xJf "$RUNNER_TEMP/AlpineLog-source.tar.xz" -C "$RUNNER_TEMP/alpinetrack-source"
+      - name: Apply Friends feature patch
+        run: |
+          base64 --decode source-archive/friends-feature.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
       - name: Upload source snapshot for implementation
         uses: actions/upload-artifact@v7
         with:
