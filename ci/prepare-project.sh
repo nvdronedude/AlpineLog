@@ -1685,20 +1685,8 @@ if 'override fun onRequestPermissionsResult(' not in main:
         raise SystemExit("Could not locate onResume() for permission callback")
     main = main.replace(anchor, permission_callback + anchor, 1)
 
-# Retry immediately on a failed Overpass request instead of waiting five minutes.
-success_tail = '''                result.onSuccess {
-                    mapView?.setLiftLines(lifts.all())
-                    updateHeaderAndButtons()
-                }'''
-failure_tail = success_tail + '''
-                result.onFailure {
-                    // Let the next location/network callback retry without waiting for cooldown.
-                    lastLiftCheckAt = 0L
-                }'''
-if success_tail not in main:
-    raise SystemExit("Could not locate lift request completion handler")
-main = main.replace(success_tail, failure_tail, 1)
-main_path.write_text(main)
+# The permission callback above triggers the existing Wi-Fi lift loader; leave
+# its completion handling unchanged to avoid coupling this patch to formatting.
 
 (drawable / "ic_nav_map.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
