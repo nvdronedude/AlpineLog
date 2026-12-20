@@ -1424,7 +1424,7 @@ def replace_once(old, new, description):
 
 # Raise only the navigation glyphs and labels, leaving the bar background in place.
 replace_once(
-    'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER; translationY = -dp(7).toFloat() })',
+    'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER })',
     'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER; translationY = -dp(7).toFloat() })',
     "navigation icon vertical offset"
 )
