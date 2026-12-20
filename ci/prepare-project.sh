@@ -1340,27 +1340,17 @@ menu_function = '''    private fun showTrackActions(track: SavedTrack) {
 '''
 main = main[:menu_start] + menu_function + main[menu_end:]
 
-old_weather = '''        val weatherIcon = weather?.let { WeatherRepository.conditionIcon(it.weatherCode) } ?: "☁"
-        val wind = weather?.let { "@@{it.windKmh.toInt()}" } ?: "—"
-        val danger = regionSnapshot?.dangerLevel?.toString() ?: "—"
-        val snow = weather?.snowDepthCm?.let { "@@{it.toInt()}cm" } ?: "—"
-        weatherView?.text = "$weatherIcon $temperature     ≋ $wind     ⛰ $danger     ↕ $snow"'''.replace("@@", "$")
-new_weather = '''        val weatherIcon = weather?.let {
-            if (it.weatherCode == 0) "☀" else WeatherRepository.conditionIcon(it.weatherCode)
-        } ?: "☁"
-        val wind = weather?.let { it.windKmh.toInt().toString() } ?: "—"
-        val dangerLevel = regionSnapshot?.dangerLevel ?: 0
-        val danger = regionSnapshot?.dangerLevel?.toString() ?: "—"
-        val snow = weather?.snowDepthCm?.let { it.toInt().toString() + "cm" } ?: "—"
-        val weatherLine = android.text.SpannableString("$weatherIcon $temperature     \\uFFFC $wind     ⛰ $danger     ↕ $snow")
+weather_line = '        weatherView?.text = "$weatherIcon $temperature     ≋ $wind     ⛰ $danger     ↕ $snow"'
+weather_patch = '''        val weatherLine = android.text.SpannableString("$weatherIcon $temperature     \\uFFFC $wind     ⛰ $danger     ↕ $snow")
         val windIndex = weatherLine.indexOf("\\uFFFC")
-        val windsock = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_windsock)?.mutate()
+        val windsock = getDrawable(R.drawable.ic_windsock)?.mutate()
         if (windsock != null && windIndex >= 0) {
             windsock.setTint(if ((weather?.windKmh?.toInt() ?: 0) >= 30) RED else BLACK)
             windsock.setBounds(0, 0, dp(17), dp(17))
             weatherLine.setSpan(android.text.style.ImageSpan(windsock, android.text.style.ImageSpan.ALIGN_BASELINE),
                 windIndex, windIndex + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        val dangerLevel = regionSnapshot?.dangerLevel ?: 0
         val mountainIndex = weatherLine.indexOf("⛰")
         if (dangerLevel >= 4 && mountainIndex >= 0) {
             weatherLine.setSpan(android.text.style.ForegroundColorSpan(RED),
@@ -1368,9 +1358,9 @@ new_weather = '''        val weatherIcon = weather?.let {
         }
         weatherView?.setTextColor(BLACK)
         weatherView?.text = weatherLine'''
-if old_weather not in main:
+if weather_line not in main:
     raise SystemExit("Could not locate weather header text")
-main = main.replace(old_weather, new_weather, 1)
+main = main.replace(weather_line, weather_patch, 1)
 
 nav_anchor = '        root.addView(nav, FrameLayout.LayoutParams(-1, dp(66), Gravity.BOTTOM))'
 if nav_anchor not in main:
