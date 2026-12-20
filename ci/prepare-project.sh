@@ -532,7 +532,7 @@ replace_once(main_path,
 
 # Use a recognisable map/settings glyph and round the map-style dialog.
 replace_once(main_path,
-    'val layers = text("▤", 29f, BLACK, true)',
+    'val layers = text("⚙", 27f, BLACK, true)',
     'val layers = text("⚙", 27f, BLACK, true)',
     "map settings icon")
 replace_once(main_path,
