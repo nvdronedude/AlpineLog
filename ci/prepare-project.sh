@@ -593,6 +593,317 @@ manifest_path.write_text(manifest)
 print("Applied map zoom, terrain default, stat-card screenshot mode, map settings and launcher icon.")
 PY
 
+
+
+# Repair lift-data loading, filtering, retries, nearest-lift feedback and progress UI.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+repo_path = root / "app/src/main/java/com/alpinelog/skitracker/LiftRepository.kt"
+main_path = root / "app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+
+repo_source = r'''package com.alpinelog.skitracker
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+data class LiftLine(val name: String, val aerialway: String, val coordinates: List<Pair<Double, Double>>)
+data class NearestLift(val name: String, val distanceM: Double, val lineDistanceM: Double, val terminalDistanceM: Double)
+
+class LiftRepository(private val context: Context) {
+    companion object { private val downloadLock = Any() }
+    private val cacheFile = File(context.filesDir, "lift-data.json")
+    private val prefs = context.getSharedPreferences("lift_data", Context.MODE_PRIVATE)
+    @Volatile private var lines: List<LiftLine> = emptyList()
+    @Volatile private var lastFetchMs = 0L
+    @Volatile private var fetchedLat = Double.NaN
+    @Volatile private var fetchedLon = Double.NaN
+    @Volatile private var cachedSkiOnly = true
+    private val skiAerialways = setOf("chair_lift", "cable_car", "gondola", "mixed_lift", "drag_lift", "t-bar", "j-bar", "platter", "rope_tow", "magic_carpet")
+    val skiOnly: Boolean get() = prefs.getBoolean("ski_lifts_only", true)
+
+    init { loadCached() }
+
+    @Synchronized fun loadCached() {
+        if (!cacheFile.exists()) return
+        try {
+            val root = JSONObject(cacheFile.readText())
+            val storedMode = root.optBoolean("skiOnly", false)
+            val array = root.optJSONArray("lines") ?: JSONArray()
+            val loaded = mutableListOf<LiftLine>()
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val coords = item.optJSONArray("coords") ?: continue
+                val points = mutableListOf<Pair<Double, Double>>()
+                for (j in 0 until coords.length()) {
+                    val pair = coords.optJSONArray(j) ?: continue
+                    if (pair.length() >= 2) points += pair.getDouble(0) to pair.getDouble(1)
+                }
+                val type = item.optString("type", "aerialway")
+                if (points.size >= 2 && (!skiOnly || type in skiAerialways))
+                    loaded += LiftLine(item.optString("name", "Ski lift"), type, points)
+            }
+            cachedSkiOnly = storedMode
+            lines = if (storedMode == skiOnly || skiOnly) loaded else emptyList()
+            if (storedMode == skiOnly) {
+                lastFetchMs = root.optLong("fetched", 0L)
+                fetchedLat = root.optDouble("lat", Double.NaN)
+                fetchedLon = root.optDouble("lon", Double.NaN)
+            }
+        } catch (_: Exception) { lines = emptyList(); lastFetchMs = 0L }
+    }
+
+    fun setSkiOnly(value: Boolean) {
+        if (value == skiOnly) return
+        prefs.edit().putBoolean("ski_lifts_only", value).apply()
+        synchronized(downloadLock) {
+            lines = emptyList()
+            lastFetchMs = 0L
+            fetchedLat = Double.NaN
+            fetchedLon = Double.NaN
+        }
+    }
+    fun all(): List<LiftLine> = lines
+    fun hasData(): Boolean = lines.isNotEmpty()
+
+    fun nearest(lat: Double, lon: Double): NearestLift? {
+        var best: NearestLift? = null
+        for (line in lines) {
+            if (line.coordinates.size < 2) continue
+            var minLine = Double.MAX_VALUE
+            for (i in 1 until line.coordinates.size) {
+                val a = line.coordinates[i - 1]; val b = line.coordinates[i]
+                minLine = minOf(minLine, Geo.distanceToSegmentMeters(lat, lon, a.first, a.second, b.first, b.second))
+            }
+            val first = line.coordinates.first(); val last = line.coordinates.last()
+            val terminal = minOf(Geo.distance(lat, lon, first.first, first.second), Geo.distance(lat, lon, last.first, last.second))
+            val distance = minOf(minLine, terminal)
+            if (best == null || distance < best.distanceM) best = NearestLift(line.name, distance, minLine, terminal)
+        }
+        return best
+    }
+    fun nearestLineDistance(lat: Double, lon: Double): Double {
+        var result = Double.MAX_VALUE
+        for (line in lines) for (i in 1 until line.coordinates.size) {
+            val a = line.coordinates[i - 1]; val b = line.coordinates[i]
+            result = minOf(result, Geo.distanceToSegmentMeters(lat, lon, a.first, a.second, b.first, b.second))
+        }
+        return result
+    }
+    fun isNearTerminal(lat: Double, lon: Double, radiusM: Double = 60.0): Boolean {
+        for (line in lines) {
+            if (line.coordinates.isEmpty()) continue
+            val first = line.coordinates.first(); val last = line.coordinates.last()
+            if (Geo.distance(lat, lon, first.first, first.second) <= radiusM ||
+                Geo.distance(lat, lon, last.first, last.second) <= radiusM) return true
+        }
+        return false
+    }
+
+    fun loadOnWifi(lat: Double, lon: Double, force: Boolean = false): Result<Int> =
+        synchronized(downloadLock) { loadOnWifiLocked(lat, lon, force) }
+
+    private fun isWifiConnected(): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    private fun loadOnWifiLocked(lat: Double, lon: Double, force: Boolean): Result<Int> {
+        if (!isWifiConnected()) return Result.failure(IllegalStateException("Connect to Wi-Fi to load lift data. GPS tracking itself works offline."))
+        if (!lat.isFinite() || !lon.isFinite()) return Result.failure(IllegalArgumentException("No GPS fix yet."))
+        val mode = skiOnly
+        val moved = !fetchedLat.isFinite() || !fetchedLon.isFinite() || Geo.distance(fetchedLat, fetchedLon, lat, lon) > 20_000.0
+        if (!force && cachedSkiOnly == mode && !moved && System.currentTimeMillis() - lastFetchMs < 8L * 60L * 60L * 1000L)
+            return Result.success(lines.size)
+        return try {
+            val types = skiAerialways.joinToString("|")
+            val filter = if (mode) "[\"aerialway\"~\"^(" + types + ")$\"]" else "[\"aerialway\"]"
+            val query = "[out:json][timeout:30];way" + filter + "(around:30000," + lat + "," + lon + ");out geom;"
+            val postBody = "data=" + URLEncoder.encode(query, "UTF-8")
+            val endpoints = listOf("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
+            var response: String? = null
+            var lastError: Exception? = null
+            for (endpoint in endpoints) {
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"; doOutput = true
+                        connectTimeout = 8_000; readTimeout = 40_000
+                        setRequestProperty("User-Agent", "AlpineLog/1.1 (Android ski tracker)")
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                    }
+                    connection.outputStream.use { it.write(postBody.toByteArray(Charsets.UTF_8)) }
+                    val code = connection.responseCode
+                    if (code !in 200..299) {
+                        val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        throw IllegalStateException("Lift server HTTP " + code + " " + detail.take(120))
+                    }
+                    response = connection.inputStream.bufferedReader().use { it.readText() }
+                    break
+                } catch (e: Exception) { lastError = e }
+                finally { connection?.disconnect() }
+            }
+            val json = response ?: throw (lastError ?: IllegalStateException("No lift-data server responded"))
+            val elements = JSONObject(json).optJSONArray("elements") ?: JSONArray()
+            val resultLines = mutableListOf<LiftLine>()
+            for (i in 0 until elements.length()) {
+                val item = elements.optJSONObject(i) ?: continue
+                if (item.optString("type") != "way") continue
+                val tags = item.optJSONObject("tags") ?: JSONObject()
+                val aerialway = tags.optString("aerialway", "")
+                if (aerialway.isBlank() || (mode && aerialway !in skiAerialways)) continue
+                val geometry = item.optJSONArray("geometry") ?: continue
+                val coordinates = mutableListOf<Pair<Double, Double>>()
+                for (j in 0 until geometry.length()) {
+                    val point = geometry.optJSONObject(j) ?: continue
+                    if (point.has("lat") && point.has("lon")) coordinates += point.getDouble("lat") to point.getDouble("lon")
+                }
+                if (coordinates.size >= 2) {
+                    val name = tags.optString("name").takeIf { it.isNotBlank() }
+                        ?: aerialway.replace('_', ' ').replaceFirstChar { it.uppercase() }
+                    resultLines += LiftLine(name, aerialway, coordinates)
+                }
+            }
+            val cache = JSONObject().put("fetched", System.currentTimeMillis()).put("lat", lat).put("lon", lon).put("skiOnly", mode)
+            val array = JSONArray()
+            for (line in resultLines) {
+                val coords = JSONArray()
+                line.coordinates.forEach { coords.put(JSONArray().put(it.first).put(it.second)) }
+                array.put(JSONObject().put("name", line.name).put("type", line.aerialway).put("coords", coords))
+            }
+            cache.put("lines", array)
+            val temp = File(cacheFile.parentFile, "lift-data.json.tmp")
+            temp.writeText(cache.toString())
+            if (!temp.renameTo(cacheFile)) { cacheFile.writeText(cache.toString()); temp.delete() }
+            lines = resultLines
+            lastFetchMs = cache.getLong("fetched")
+            fetchedLat = lat; fetchedLon = lon; cachedSkiOnly = mode
+            Result.success(resultLines.size)
+        } catch (e: Exception) { Result.failure(e) }
+    }
+}
+'''
+repo_path.write_text(repo_source)
+
+content = main_path.read_text()
+def replace_once(old, new, description):
+    global content
+    if old not in content:
+        if new in content: return
+        raise SystemExit("Could not apply lift UI patch: " + description)
+    content = content.replace(old, new, 1)
+
+replace_once("    private var liftLoadInProgress = false",
+             "    private var liftLoadInProgress = false\n    private var liftLoadingIndicator: android.widget.ProgressBar? = null",
+             "loading indicator state")
+
+old_nearest = '''            if (nearest != null && nearest.distanceM <= 500.0) {
+                popup.addView(text("@@{nearest.name} · @@{nearest.distanceM.toInt()} m", 12f, Color.WHITE, false).apply { setPadding(0, dp(5), 0, 0) })
+            } else popup.addView(text("No mapped lift within 500 m", 11f, 0xFFFBEAEA.toInt(), false).apply { setPadding(0, dp(5), 0, 0) })'''.replace("@@", "$")
+new_nearest = '''            if (nearest != null) {
+                popup.addView(text("Nearest lift: " + nearest.name + " · " + nearest.distanceM.toInt() + " m", 12f, Color.WHITE, false).apply { setPadding(0, dp(5), 0, 0) })
+            } else {
+                val status = if (liftLoadInProgress) "Loading lift data…" else "No lift data loaded yet"
+                popup.addView(text(status, 11f, 0xFFFBEAEA.toInt(), false).apply { setPadding(0, dp(5), 0, 0) })
+            }'''
+replace_once(old_nearest, new_nearest, "nearest lift distance display")
+
+replace_once(
+'''        menu.addView(text("Nearby lift lines are downloaded automatically over Wi-Fi within 30 km. Map tiles load only for the area you view and are cached locally.", 13f, MUTED, false).apply { setPadding(0, dp(8), 0, dp(4)) })''',
+'''        menu.addView(text("Lift data", 15f, BLACK, true).apply { setPadding(0, dp(12), 0, dp(5)) })
+        val liftModeRow = text(
+            if (lifts.skiOnly) "Ski lifts only  ✓" else "All mapped aerialways  ✓",
+            14f, BLACK, true
+        ).apply {
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(0xFFF1F1F1.toInt(), 12)
+            setOnClickListener {
+                val nextSkiOnly = !lifts.skiOnly
+                lifts.setSkiOnly(nextSkiOnly)
+                mapView?.setLiftLines(emptyList())
+                lastLiftCheckAt = 0L
+                lastLiftCheckLat = Double.NaN
+                lastLiftCheckLon = Double.NaN
+                dialog?.dismiss()
+                maybeLoadLiftsOnWifi(force = true)
+                Toast.makeText(this@MainActivity, if (nextSkiOnly) "Loading ski lifts only" else "Loading all mapped aerialways", Toast.LENGTH_SHORT).show()
+            }
+        }
+        menu.addView(liftModeRow)
+        menu.addView(text("Lift lines are downloaded over Wi-Fi within 30 km. Ski-lifts-only mode excludes cargo and other non-ski aerialways.", 13f, MUTED, false).apply { setPadding(0, dp(6), 0, dp(4)) })''',
+    "lift filter mode option"
+)
+
+anchor = "    private fun maybeLoadLiftsOnWifi(force: Boolean = false) {"
+helper = '''    private fun setLiftLoadingIndicator(visible: Boolean) {
+        if (!visible) {
+            liftLoadingIndicator?.let { root.removeView(it) }
+            liftLoadingIndicator = null
+            return
+        }
+        if (liftLoadingIndicator != null) return
+        val spinner = android.widget.ProgressBar(this).apply {
+            isIndeterminate = true
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = rounded(0xEEFFFFFF.toInt(), 10)
+            elevation = dp(5).toFloat()
+            contentDescription = "Loading ski lift data"
+        }
+        val params = FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END)
+        params.setMargins(0, dp(72) + systemTopInsetPx, dp(18), 0)
+        root.addView(spinner, params)
+        liftLoadingIndicator = spinner
+    }
+
+'''
+replace_once(anchor, helper + anchor, "loading indicator helper")
+
+replace_once(
+'''                liftLoadInProgress = false
+                result.onSuccess {
+                    mapView?.setLiftLines(lifts.all())
+                    updateHeaderAndButtons()
+                }''',
+'''                liftLoadInProgress = false
+                setLiftLoadingIndicator(false)
+                result.onSuccess {
+                    lastLiftCheckAt = System.currentTimeMillis()
+                    mapView?.setLiftLines(lifts.all())
+                    updateHeaderAndButtons()
+                    if (locationPopup != null) {
+                        root.removeView(locationPopup)
+                        locationPopup = null
+                        toggleLocationPopup()
+                    }
+                }
+                result.onFailure {
+                    lastLiftCheckAt = System.currentTimeMillis() - 4L * 60L * 1000L
+                }''',
+    "lift load completion and retry handling"
+)
+replace_once(
+'''        liftLoadInProgress = true
+        lastLiftCheckAt = now''',
+'''        liftLoadInProgress = true
+        setLiftLoadingIndicator(true)
+        lastLiftCheckAt = now''',
+    "show lift loading indicator"
+)
+main_path.write_text(content)
+print("Applied filtered/retried lift downloads, lift-mode preference, nearest-lift display and map loading spinner.")
+PY
+
+
 echo "Android source preparation complete."
 
 # Add native AlpineLog track import/export, GPX export, corrected home location state and refreshed icons.
