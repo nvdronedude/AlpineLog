@@ -1613,3 +1613,119 @@ print("Applied Build 43 navigation, windsock, map button, manual walking/hiking 
 PY
 
 echo "Build 43 requested changes complete."
+
+
+# Build 46: treat manually selected walking as a main activity, refine map icons,
+# slightly inset the launcher mark, and retry lift loading immediately after GPS permission/fix.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import re, sys
+
+root = Path(sys.argv[1])
+main_path = root / "app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+map_path = root / "app/src/main/java/com/alpinelog/skitracker/OsmMapView.kt"
+models_path = root / "app/src/main/java/com/alpinelog/skitracker/TrackModels.kt"
+drawable = root / "app/src/main/res/drawable"
+drawable.mkdir(parents=True, exist_ok=True)
+
+# Walking remains a manual-only activity. Include it anywhere TrackStats groups
+# ski/main-activity points, without changing the automatic classifier.
+models = models_path.read_text()
+models_before = models
+models = models.replace("!= ActivityKind.SKI", "!in setOf(ActivityKind.SKI, ActivityKind.WALK)")
+models = models.replace("== ActivityKind.SKI", "in setOf(ActivityKind.SKI, ActivityKind.WALK)")
+if models == models_before:
+    raise SystemExit("Could not find ski-only aggregation in TrackModels.kt")
+models_path.write_text(models)
+
+# Draw manually selected walking segments with the same main red track paint.
+map_source = map_path.read_text()
+map_source, n = re.subn(
+    r'lastKind\s*==\s*ActivityKind\.SKI',
+    '(lastKind == ActivityKind.SKI || lastKind == ActivityKind.WALK)',
+    map_source
+)
+if n < 2:
+    raise SystemExit(f"Expected both track path paint decisions; changed {n}")
+map_path.write_text(map_source)
+
+# Replace the Track tab glyph with a crisp monochrome folded-map icon.
+main = main_path.read_text()
+nav_line = 'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER })'
+nav_replacement = '''if (label.equals("Track", ignoreCase = true) || label.equals("Tracks", ignoreCase = true)) {
+                item.addView(android.widget.ImageView(this).apply {
+                    contentDescription = "Track"
+                    setImageResource(R.drawable.ic_nav_map)
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                }, LinearLayout.LayoutParams(dp(27), dp(27)))
+            } else {
+                item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER })
+            }'''
+if nav_line not in main:
+    raise SystemExit("Could not locate navigation icon insertion point")
+main = main.replace(nav_line, nav_replacement, 1)
+
+# Ensure the first GPS fix triggers a lift lookup; on a failed request, do not
+# impose the five-minute retry delay. The existing Wi-Fi-only policy is retained.
+if 'override fun onRequestPermissionsResult(' not in main:
+    anchor = '    override fun onResume() {'
+    permission_callback = '''    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_LOCATION_ONLY && grantResults.isNotEmpty() &&
+            grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
+            startPassiveLocation()
+            // LocationManager may need a moment to produce the first fix.
+            handler.postDelayed({ maybeLoadLiftsOnWifi(force = true) }, 1_500L)
+            handler.postDelayed({ maybeLoadLiftsOnWifi(force = true) }, 5_000L)
+        }
+    }
+
+'''
+    if anchor not in main:
+        raise SystemExit("Could not locate onResume() for permission callback")
+    main = main.replace(anchor, permission_callback + anchor, 1)
+
+# Retry immediately on a failed Overpass request instead of waiting five minutes.
+success_tail = '''                result.onSuccess {
+                    mapView?.setLiftLines(lifts.all())
+                    updateHeaderAndButtons()
+                }'''
+failure_tail = success_tail + '''
+                result.onFailure {
+                    // Let the next location/network callback retry without waiting for cooldown.
+                    lastLiftCheckAt = 0L
+                }'''
+if success_tail not in main:
+    raise SystemExit("Could not locate lift request completion handler")
+main = main.replace(success_tail, failure_tail, 1)
+main_path.write_text(main)
+
+(drawable / "ic_nav_map.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="27dp" android:height="27dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.8" android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M2.5,6.5 L8,3.5 L16,6.5 L21.5,3.5 L21.5,17.5 L16,20.5 L8,17.5 L2.5,20.5 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.7" android:pathData="M8,3.5 L8,17.5 M16,6.5 L16,20.5" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M10,8 L14,8 L14,14 L10,14 Z" />
+</vector>
+""")
+
+# Zoom the adaptive pin out a little further while retaining its mountain/white-sky design.
+launcher = drawable / "ic_launcher_foreground.xml"
+launcher.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFE32636"
+        android:pathData="M54,20 C38,20 27,31 27,47 C27,65 54,89 54,89 C54,89 81,65 81,47 C81,31 70,20 54,20 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M54,27 C43,27 34,35 34,47 L34,54 L45,43 L53,51 L63,39 L74,54 L74,47 C74,35 65,27 54,27 Z" />
+</vector>
+""")
+print("Applied Build 46 walking/main-activity, monochrome track icon, launcher inset and lift-load retry changes.")
+PY
+
+echo "Build 46 requested changes complete."
