@@ -1569,8 +1569,10 @@ main_path.write_text(main.replace(tint_old, tint_new, 1))
 """)
 # Replace the button's text with the vector drawable while retaining its click behaviour.
 main = main_path.read_text()
-map_button_match = re.search(r'val\s+mapButton\s*=\s*text\("[^"]+",\s*[\d.]+f,\s*BLACK,\s*true\)\.apply\s*\{', main)
+map_button_match = re.search(r'val\s+mapButton\s*=\s*text\("[^"]+"', main)
 if not map_button_match:
+    click_pos = main.find("showTrackMap(it)")
+    print("Map button context:", "\n".join(main.splitlines()[max(0, main[:click_pos].count("\n")-12):main[:click_pos].count("\n")+5]))
     raise SystemExit("Could not locate map button declaration for drawable replacement")
 button_start = map_button_match.start()
 button_end = main.find("\n        header.addView(mapButton)", button_start)
@@ -1580,7 +1582,7 @@ button_block = main[button_start:button_end]
 click = re.search(r'setOnClickListener\s*\{\s*currentTrack\?\.let\s*\{\s*showTrackMap\(it\)\s*\}\s*\}', button_block)
 if not click:
     raise SystemExit("Could not preserve Records map button click action")
-new_button = '''val mapButton = ImageView(this).apply {
+new_button = '''val mapButton = android.widget.ImageView(this).apply {
             contentDescription = "Show track on map"
             setImageResource(R.drawable.ic_map)
             background = rounded(0xFFF7E5E5.toInt(), 16)
