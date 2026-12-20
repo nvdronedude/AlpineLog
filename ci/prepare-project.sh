@@ -594,3 +594,25 @@ print("Applied map zoom, terrain default, stat-card screenshot mode, map setting
 PY
 
 echo "Android source preparation complete."
+
+
+# Temporary focused audit for records/import/export and home-location refresh.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+terms=("record","delete","longpress","long_press","track","currentlocation","lastlocation","onresume","onpause","page.home","tab")
+for p in sorted((root/"app/src/main").rglob("*.kt")):
+    lines=p.read_text(errors="replace").splitlines()
+    hits=[i for i,line in enumerate(lines) if any(t in line.lower() for t in terms)]
+    if not hits: continue
+    chosen=set()
+    for i in hits:
+        chosen.update(range(max(0,i-5),min(len(lines),i+9)))
+    print("\\n--- AUDIT",p.relative_to(root),"---")
+    last=-2
+    for i in sorted(chosen):
+        if i>last+1: print("...")
+        print(f"{i+1}: {lines[i]}")
+        last=i
+PY
