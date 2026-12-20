@@ -37,7 +37,6 @@ jobs:
       - name: Apply Friends feature patch
         run: |
           base64 --decode source-archive/friends-feature.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
-          base64 --decode source-archive/friends-dependencies.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
       - name: Upload source snapshot for implementation
         uses: actions/upload-artifact@v7
         with:
