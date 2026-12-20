@@ -1501,18 +1501,20 @@ if re.search(r'\bWALK\b', enum_body):
     pass
 else:
     lift = re.search(
-        r'(?m)^([ \t]*)LIFT\s*\(\s*(\d+)\s*,\s*"([^"]+)"([^)]*)\)(\s*[,;]?)\s*$',
+        r'\bLIFT\s*\(\s*(\d+)\s*,\s*"([^"]+)"([^)]*)\)(\s*[,;]?)',
         enum_body
     )
     if not lift:
+        print("ActivityKind enum body for review:", repr(enum_body))
         raise SystemExit("Could not identify numeric LIFT enum entry")
-    next_code = int(lift.group(2)) + 1
-    indent = lift.group(1)
-    extra_args = lift.group(4)
+    next_code = int(lift.group(1)) + 1
+    line_start = enum_body.rfind("\n", 0, lift.start()) + 1
+    indent = re.match(r'[ \t]*', enum_body[line_start:]).group(0)
+    extra_args = lift.group(3)
     following = enum_body[lift.end():].lstrip()
-    needs_semicolon = lift.group(5).strip() == ";" or following.startswith("companion object")
+    needs_semicolon = lift.group(4).strip() == ";" or following.startswith("companion object")
     replacement = (
-        indent + 'LIFT(' + lift.group(2) + ', "' + lift.group(3) + '"' + extra_args + '),\n'
+        'LIFT(' + lift.group(1) + ', "' + lift.group(2) + '"' + extra_args + '),\n'
         + indent + 'WALK(' + str(next_code) + ', "Walking / hiking"' + extra_args + ')'
         + (';' if needs_semicolon else ',')
     )
