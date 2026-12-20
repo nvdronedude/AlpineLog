@@ -1201,3 +1201,214 @@ print("Applied native .ski import/export, GPX export, live home-location fix, ro
 PY
 
 echo "Android source preparation complete."
+
+
+# Build 40: restore the known-working Overpass GET request and keep lift-type filtering local.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+repo_path = root / "app/src/main/java/com/alpinelog/skitracker/LiftRepository.kt"
+main_path = root / "app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+repo = repo_path.read_text()
+start = repo.find('            val types = skiAerialways.joinToString("|")')
+end_marker = '            val elements = JSONObject(json).optJSONArray("elements") ?: JSONArray()'
+end = repo.find(end_marker, start)
+if start < 0 or end < 0:
+    raise SystemExit("Could not locate Build 39 Overpass request block")
+request = r'''            // Keep the GET-style Overpass query used by the last working build.
+            // Filter aerialway types locally after download.
+            val query = "[out:json][timeout:75];(way[\"aerialway\"](around:30000,$lat,$lon););out geom;"
+            val endpoints = listOf("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
+            var json: String? = null
+            var lastError: Exception? = null
+            for (endpoint in endpoints) {
+                var connection: HttpURLConnection? = null
+                try {
+                    val requestUrl = endpoint + "?data=" + URLEncoder.encode(query, "UTF-8")
+                    connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15_000
+                        readTimeout = 90_000
+                        setRequestProperty("User-Agent", "AlpineLog/1.0 (Android ski tracker)")
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    val code = connection.responseCode
+                    if (code !in 200..299) throw IllegalStateException("Lift lookup returned HTTP " + code)
+                    json = connection.inputStream.bufferedReader().use { it.readText() }
+                    break
+                } catch (e: Exception) {
+                    lastError = e
+                } finally {
+                    connection?.disconnect()
+                }
+            }
+            val body = json ?: throw (lastError ?: IllegalStateException("No lift-data server responded"))
+'''
+repo = repo[:start] + request + repo[end:]
+repo = repo.replace('if (aerialway.isBlank() || (mode && aerialway !in skiAerialways)) continue',
+                    'if (aerialway.isBlank()) continue')
+repo = repo.replace('if (points.size >= 2 && (!skiOnly || type in skiAerialways))', 'if (points.size >= 2)')
+repo = repo.replace('val elements = JSONObject(json).optJSONArray("elements") ?: JSONArray()',
+                    'val elements = JSONObject(body).optJSONArray("elements") ?: JSONArray()')
+repo = repo.replace('put("skiOnly", mode)', 'put("skiOnly", false)')
+repo = repo.replace('cachedSkiOnly = mode', 'cachedSkiOnly = false')
+repo = repo.replace(
+    'if (!force && cachedSkiOnly == mode && !moved && System.currentTimeMillis() - lastFetchMs < 8L * 60L * 60L * 1000L)',
+    'if (!force && (!cachedSkiOnly || cachedSkiOnly == mode) && !moved && System.currentTimeMillis() - lastFetchMs < 8L * 60L * 60L * 1000L)'
+)
+repo = repo.replace('fun all(): List<LiftLine> = lines',
+                    'fun all(): List<LiftLine> = if (skiOnly) lines.filter { it.aerialway in skiAerialways } else lines')
+repo = repo.replace('for (line in lines)', 'for (line in all())')
+repo = repo.replace('''        synchronized(downloadLock) {
+            lines = emptyList()
+            lastFetchMs = 0L
+            fetchedLat = Double.NaN
+            fetchedLon = Double.NaN
+        }''',
+'''        // Keep cached data visible while a full aerialways refresh is attempted.
+''')
+repo_path.write_text(repo)
+
+main = main_path.read_text()
+start = main.find('        val liftModeRow = text(')
+end_marker = '        menu.addView(text("Lift lines are downloaded'
+end = main.find(end_marker, start)
+if start < 0 or end < 0:
+    raise SystemExit("Could not locate Build 39 lift-mode menu row")
+checkbox = '''        val allAerialways = CheckBox(this).apply {
+            text = "Load all mapped aerialways"
+            textSize = 15f
+            setTextColor(BLACK)
+            isChecked = !lifts.skiOnly
+            setOnCheckedChangeListener { _, checked ->
+                lifts.setSkiOnly(!checked)
+                mapView?.setLiftLines(lifts.all())
+                lastLiftCheckAt = 0L
+                lastLiftCheckLat = Double.NaN
+                lastLiftCheckLon = Double.NaN
+                maybeLoadLiftsOnWifi(force = true)
+                Toast.makeText(this@MainActivity,
+                    if (checked) "Loading all mapped aerialways" else "Loading ski lifts only",
+                    Toast.LENGTH_SHORT).show()
+            }
+        }
+        menu.addView(allAerialways)
+'''
+main = main[:start] + checkbox + main[end:]
+
+main = main.replace('val importButton = text("+", 28f, RED, true).apply {',
+                    'val importButton = text("+", 28f, BLACK, true).apply {')
+main = main.replace('background = rounded(0xFFF7E5E5.toInt(), 50)\n            setOnClickListener { importNativeTrack() }',
+                    'background = rounded(Color.WHITE, 50)\n            elevation = dp(2).toFloat()\n            setOnClickListener { importNativeTrack() }')
+
+menu_start = main.find('    private fun showTrackActions(track: SavedTrack) {')
+menu_end = main.find('    private fun exportNativeTrack(track: SavedTrack) {', menu_start)
+if menu_start < 0 or menu_end < 0:
+    raise SystemExit("Could not locate track action menu")
+menu_function = '''    private fun showTrackActions(track: SavedTrack) {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(10))
+        }
+        lateinit var actionsDialog: AlertDialog
+        fun addAction(label: String, foreground: Int, backgroundColor: Int, action: () -> Unit) {
+            val button = text(label, 15f, foreground, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(13), dp(12), dp(13))
+                background = rounded(backgroundColor, 12)
+                setOnClickListener {
+                    actionsDialog.dismiss()
+                    action()
+                }
+            }
+            panel.addView(button, LinearLayout.LayoutParams(-1, dp(50)).apply {
+                bottomMargin = dp(9)
+            })
+        }
+        addAction("Export AlpineLog track (.ski)", BLACK, 0xFFF0F0F0.toInt()) { exportNativeTrack(track) }
+        addAction("Export GPX (.gpx)", BLACK, 0xFFF0F0F0.toInt()) { exportGpxTrack(track) }
+        addAction("Delete track", Color.WHITE, RED) { confirmDeleteTrack(track) }
+        actionsDialog = AlertDialog.Builder(this)
+            .setTitle(trackDate(track.startTimeMs))
+            .setView(panel)
+            .setNegativeButton("Cancel", null)
+            .create()
+        actionsDialog.show()
+        actionsDialog.window?.setBackgroundDrawable(rounded(Color.WHITE, 24))
+    }
+
+'''
+main = main[:menu_start] + menu_function + main[menu_end:]
+
+old_weather = '''        val weatherIcon = weather?.let { WeatherRepository.conditionIcon(it.weatherCode) } ?: "☁"
+        val wind = weather?.let { "@@{it.windKmh.toInt()}" } ?: "—"
+        val danger = regionSnapshot?.dangerLevel?.toString() ?: "—"
+        val snow = weather?.snowDepthCm?.let { "@@{it.toInt()}cm" } ?: "—"
+        weatherView?.text = "$weatherIcon $temperature     ≋ $wind     ⛰ $danger     ↕ $snow"'''.replace("@@", "$")
+new_weather = '''        val weatherIcon = weather?.let {
+            if (it.weatherCode == 0) "☀" else WeatherRepository.conditionIcon(it.weatherCode)
+        } ?: "☁"
+        val wind = weather?.let { it.windKmh.toInt().toString() } ?: "—"
+        val dangerLevel = regionSnapshot?.dangerLevel ?: 0
+        val danger = regionSnapshot?.dangerLevel?.toString() ?: "—"
+        val snow = weather?.snowDepthCm?.let { it.toInt().toString() + "cm" } ?: "—"
+        val weatherLine = android.text.SpannableString("$weatherIcon $temperature     \\uFFFC $wind     ⛰ $danger     ↕ $snow")
+        val windIndex = weatherLine.indexOf("\\uFFFC")
+        val windsock = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_windsock)?.mutate()
+        if (windsock != null && windIndex >= 0) {
+            windsock.setTint(if ((weather?.windKmh?.toInt() ?: 0) >= 30) RED else BLACK)
+            windsock.setBounds(0, 0, dp(17), dp(17))
+            weatherLine.setSpan(android.text.style.ImageSpan(windsock, android.text.style.ImageSpan.ALIGN_BASELINE),
+                windIndex, windIndex + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val mountainIndex = weatherLine.indexOf("⛰")
+        if (dangerLevel >= 4 && mountainIndex >= 0) {
+            weatherLine.setSpan(android.text.style.ForegroundColorSpan(RED),
+                mountainIndex, mountainIndex + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        weatherView?.setTextColor(BLACK)
+        weatherView?.text = weatherLine'''
+if old_weather not in main:
+    raise SystemExit("Could not locate weather header text")
+main = main.replace(old_weather, new_weather, 1)
+
+nav_anchor = '        root.addView(nav, FrameLayout.LayoutParams(-1, dp(66), Gravity.BOTTOM))'
+if nav_anchor not in main:
+    raise SystemExit("Could not locate bottom navigation view")
+main = main.replace(nav_anchor, '        nav.tag = "app_navigation_bar"\n' + nav_anchor, 1)
+hide_anchor = '                root.findViewWithTag<View>("statcard_card")?.visibility = visibility'
+if hide_anchor not in main:
+    raise SystemExit("Could not locate stat-card screenshot visibility block")
+main = main.replace(hide_anchor,
+    hide_anchor + '\n                root.findViewWithTag<View>("app_navigation_bar")?.visibility = visibility', 1)
+main_path.write_text(main)
+
+drawable = root / "app/src/main/res/drawable"
+drawable.mkdir(parents=True, exist_ok=True)
+(drawable / "ic_windsock.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717" android:strokeWidth="1.7"
+        android:strokeLineCap="round" android:pathData="M5,3 L5,22 M2.5,22 L7.5,22" />
+    <path android:fillColor="#FF171717" android:pathData="M6,4 L21,2 L18,8 L21,14 L6,11 Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6,6 L17,5 L15.5,8 L17,11 L6,9 Z" />
+</vector>
+""")
+(drawable / "ic_launcher_foreground.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFE32636"
+        android:pathData="M54,13 C33,13 17,28 17,48 C17,70 54,95 54,95 C54,95 91,70 91,48 C91,28 75,13 54,13 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M54,23 C40,23 29,33 29,48 C29,61 54,80 54,80 C54,80 79,61 79,48 C79,33 68,23 54,23 Z" />
+    <path android:fillColor="#FFE32636"
+        android:pathData="M34,62 L45,47 L53,56 L63,40 L76,62 L68,62 L62,52 L53,66 L45,57 L40,62 Z" />
+</vector>
+""")
+(root / "app/src/main/res/values/ic_launcher_background.xml").write_text(
+    '<?xml version="1.0" encoding="utf-8"?>\\n<resources><color name="ic_launcher_background">#FFFFFFFF</color></resources>\\n'
+)
+print("Applied Build 40 lift rollback/fix and requested Records, weather, icon and stat-card refinements.")
+PY
+
+echo "Build 40 lightweight fixes complete."
