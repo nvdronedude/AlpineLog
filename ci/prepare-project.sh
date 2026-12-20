@@ -1718,4 +1718,26 @@ launcher.write_text("""<?xml version="1.0" encoding="utf-8"?>
 print("Applied Build 46 walking/main-activity, monochrome track icon, launcher inset and lift-load retry changes.")
 PY
 
+# Route QR scan results through the existing document import/export Activity callback.
+python3 - "$MAIN_ACTIVITY" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+old = """    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data?.data == null) {"""
+new = """    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val friendResult = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (friendResult != null) {
+            friendResult.contents?.let { handleFriendQr(it) }
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data?.data == null) {"""
+if old not in s:
+    raise SystemExit("Could not integrate QR scanner with existing document result callback")
+p.write_text(s.replace(old, new, 1))
+PY
+
 echo "Build 46 requested changes complete."
