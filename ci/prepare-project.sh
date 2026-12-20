@@ -1424,7 +1424,7 @@ def replace_once(old, new, description):
 
 # Raise only the navigation glyphs and labels, leaving the bar background in place.
 replace_once(
-    'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER })',
+    'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER; translationY = -dp(7).toFloat() })',
     'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER; translationY = -dp(7).toFloat() })',
     "navigation icon vertical offset"
 )
@@ -1651,7 +1651,7 @@ map_path.write_text(map_source)
 
 # Replace the Track tab glyph with a crisp monochrome folded-map icon.
 main = main_path.read_text()
-nav_line = 'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER })'
+nav_line = 'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER; translationY = -dp(7).toFloat() })'
 nav_replacement = '''if (label.equals("Track", ignoreCase = true) || label.equals("Tracks", ignoreCase = true)) {
                 item.addView(android.widget.ImageView(this).apply {
                     contentDescription = "Track"
