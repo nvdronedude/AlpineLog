@@ -336,8 +336,10 @@ replace_once(map_path,
     "terrain map attribution")
 replace_once(map_path,
     """    private var location: Pair<Double, Double>? = null
+    private var friendLocations: List<Triple<Double,Double,Boolean>> = emptyList()
     private var liftLines: List<LiftLine> = emptyList()""",
     """    private var location: Pair<Double, Double>? = null
+    private var friendLocations: List<Triple<Double,Double,Boolean>> = emptyList()
     private var lastCachePruneAt = 0L
     private var lastCachePruneLocation: Pair<Double, Double>? = null
     private var liftLines: List<LiftLine> = emptyList()""",
