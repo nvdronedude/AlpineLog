@@ -595,24 +595,298 @@ PY
 
 echo "Android source preparation complete."
 
-
-# Temporary focused audit for records/import/export and home-location refresh.
+# Add native AlpineLog track import/export, GPX export, corrected home location state and refreshed icons.
 python3 - "$PROJECT_DIR" <<'PY'
 from pathlib import Path
 import sys
 root=Path(sys.argv[1])
-terms=("record","delete","longpress","long_press","track","currentlocation","lastlocation","onresume","onpause","page.home","tab")
-for p in sorted((root/"app/src/main").rglob("*.kt")):
-    lines=p.read_text(errors="replace").splitlines()
-    hits=[i for i,line in enumerate(lines) if any(t in line.lower() for t in terms)]
-    if not hits: continue
-    chosen=set()
-    for i in hits:
-        chosen.update(range(max(0,i-5),min(len(lines),i+9)))
-    print("\\n--- AUDIT",p.relative_to(root),"---")
-    last=-2
-    for i in sorted(chosen):
-        if i>last+1: print("...")
-        print(f"{i+1}: {lines[i]}")
-        last=i
+main_path=root/"app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+store_path=root/"app/src/main/java/com/alpinelog/skitracker/TrackStore.kt"
+res=root/"app/src/main/res"
+
+def replace_once(path,old,new,desc):
+    s=path.read_text()
+    if old not in s:
+        if new in s: return
+        raise SystemExit("Could not apply expected patch: "+desc)
+    path.write_text(s.replace(old,new,1))
+
+replace_once(store_path,
+'''    fun get(id: String): SavedTrack? = readTrack(File(dir, "$id.ski"))
+
+    /** Deletes only a completed local track; active .part recordings are never removed here. */''',
+'''    fun get(id: String): SavedTrack? = readTrack(File(dir, "$id.ski"))
+
+    /** Returns the original compressed AlpineLog file for an exact native-format backup. */
+    @Synchronized fun nativeBytes(id: String): ByteArray? {
+        if (!id.matches(Regex("track_[0-9]{10,}$"))) return null
+        val file = File(dir, "$id.ski")
+        return if (file.isFile) try { file.readBytes() } catch (_: Exception) { null } else null
+    }
+
+    /** Imports only a valid, non-empty native AlpineLog track; existing tracks are never replaced. */
+    @Synchronized fun importNative(input: InputStream): SavedTrack? {
+        var timestamp = System.currentTimeMillis()
+        var id = "track_$timestamp"
+        while (File(dir, "$id.ski").exists() || File(dir, "$id.import").exists()) {
+            timestamp++
+            id = "track_$timestamp"
+        }
+        val staging = File(dir, "$id.import")
+        val target = File(dir, "$id.ski")
+        return try {
+            FileOutputStream(staging).use { output -> input.copyTo(output, 16 * 1024); output.fd.sync() }
+            val parsed = readTrack(staging) ?: run { staging.delete(); return null }
+            if (parsed.points.isEmpty()) { staging.delete(); return null }
+            if (!staging.renameTo(target)) {
+                staging.copyTo(target, overwrite = false)
+                staging.delete()
+            }
+            SavedTrack(id, parsed.startTimeMs, parsed.endTimeMs, parsed.pointCount, parsed.stats, parsed.points)
+        } catch (_: Exception) {
+            staging.delete()
+            target.delete()
+            null
+        }
+    }
+
+    /** Deletes only a completed local track; active .part recordings are never removed here. */''',
+"TrackStore native import/export")
+
+replace_once(main_path,"import java.util.Locale",
+"import android.provider.MediaStore\nimport java.time.Instant\nimport java.util.Locale","MediaStore and GPX timestamp imports")
+replace_once(main_path,"private var statcardScreenshotMode = false",
+"private var statcardScreenshotMode = false\n    private var pendingExportBytes: ByteArray? = null\n    private val requestImportTrack = 3401\n    private val requestExportDocument = 3402","track transfer request state")
+
+replace_once(main_path,
+'''        currentLat = prefs.getLong("last_lat", 0L).takeIf { it != 0L }?.let { java.lang.Double.longBitsToDouble(it) }
+        currentLon = prefs.getLong("last_lon", 0L).takeIf { it != 0L }?.let { java.lang.Double.longBitsToDouble(it) }
+        currentAlt = prefs.getLong("last_alt", 0L).takeIf { it != 0L }?.let { java.lang.Double.longBitsToDouble(it) }''',
+'''        if (tracking) {
+            // While recording, the service's latest fix is the authoritative position.
+            currentLat = prefs.getLong("last_lat", 0L).takeIf { it != 0L }?.let { java.lang.Double.longBitsToDouble(it) }
+            currentLon = prefs.getLong("last_lon", 0L).takeIf { it != 0L }?.let { java.lang.Double.longBitsToDouble(it) }
+            currentAlt = prefs.getLong("last_alt", 0L).takeIf { it != 0L }?.let { java.lang.Double.longBitsToDouble(it) }
+        } else if (wasTracking) {
+            // A stopped track's endpoint is historical, not the device's current location.
+            currentLat = null
+            currentLon = null
+            currentAlt = null
+        }''',
+"home position no longer falls back to completed track endpoint")
+
+replace_once(main_path,
+'''        section.addView(text("Tracks", 22f, BLACK, true), LinearLayout.LayoutParams(0, -2, 1f))
+        section.addView(text("\${tracks.size} saved", 13f, MUTED, false))
+        content.addView(section)''',
+'''        section.addView(text("Tracks", 22f, BLACK, true), LinearLayout.LayoutParams(0, -2, 1f))
+        section.addView(text("\${tracks.size} saved", 13f, MUTED, false).apply {
+            setPadding(0, 0, dp(10), 0)
+        })
+        val importButton = text("+", 28f, RED, true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Import AlpineLog track"
+            background = rounded(0xFFF7E5E5.toInt(), 50)
+            setOnClickListener { importNativeTrack() }
+        }
+        section.addView(importButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        content.addView(section)''',
+"Records import button")
+
+replace_once(main_path,"confirmDeleteTrack(track)\n                        true",
+"showTrackActions(track)\n                        true","track long-press action menu")
+replace_once(main_path,
+'contentDescription = "\${trackDate(track.startTimeMs)}. Long press to delete this track."',
+'contentDescription = "\${trackDate(track.startTimeMs)}. Long press for export and delete options."',
+"track long-press accessibility text")
+replace_once(main_path,
+'content.addView(text("Long press a track to delete it. Tracks are stored locally on this phone.", 13f, MUTED, false)',
+'content.addView(text("Long press a track to export it or delete it. Use + to import an AlpineLog track.", 13f, MUTED, false)',
+"Records help text")
+
+replace_once(main_path,
+'''        val layers = text("▤", 29f, BLACK, true).apply {
+            tag = "layers_btn"
+            gravity = Gravity.CENTER
+            contentDescription = "Map layers and appearance"
+            background = rounded(Color.WHITE, 50)
+            elevation = dp(4).toFloat()
+            setOnClickListener { showMapOptions() }
+        }''',
+'''        val layers = ImageView(this).apply {
+            tag = "layers_btn"
+            setImageResource(R.drawable.ic_layers)
+            contentDescription = "Map layers and appearance"
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(Color.WHITE, 50)
+            elevation = dp(4).toFloat()
+            setOnClickListener { showMapOptions() }
+        }''',
+"map layers icon view")
+
+replace_once(main_path,"    private fun confirmDeleteTrack(track: SavedTrack) {",
+'''    private fun showTrackActions(track: SavedTrack) {
+        val actions = arrayOf("Export AlpineLog track (.ski)", "Export GPX (.gpx)", "Delete track")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(trackDate(track.startTimeMs))
+            .setItems(actions) { _, which ->
+                when (which) {
+                    0 -> exportNativeTrack(track)
+                    1 -> exportGpxTrack(track)
+                    2 -> confirmDeleteTrack(track)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(rounded(Color.WHITE, 24))
+    }
+
+    private fun exportNativeTrack(track: SavedTrack) {
+        val bytes = store.nativeBytes(track.id)
+        if (bytes == null) {
+            Toast.makeText(this, "Could not read this track", Toast.LENGTH_SHORT).show()
+            return
+        }
+        saveTrackExport(exportFileName(track, "ski"), "application/octet-stream", bytes)
+    }
+
+    private fun exportGpxTrack(track: SavedTrack) {
+        if (track.points.isEmpty()) {
+            Toast.makeText(this, "This track contains no GPS points", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val gpx = StringBuilder()
+        gpx.append("<?xml version=\\"1.0\\" encoding=\\"UTF-8\\"?>\\n")
+        gpx.append("<gpx version=\\"1.1\\" creator=\\"AlpineLog\\" xmlns=\\"http://www.topografix.com/GPX/1/1\\">\\n")
+        gpx.append("  <trk><name>AlpineLog - ").append(xmlEscape(trackDate(track.startTimeMs))).append("</name><trkseg>\\n")
+        track.points.forEach { point ->
+            gpx.append("    <trkpt lat=\\"").append(point.latitude).append("\\" lon=\\"").append(point.longitude).append("\\">")
+            gpx.append("<ele>").append(point.altitude).append("</ele>")
+            gpx.append("<time>").append(Instant.ofEpochMilli(point.timeMs).toString()).append("</time>")
+            gpx.append("</trkpt>\\n")
+        }
+        gpx.append("  </trkseg></trk>\\n</gpx>\\n")
+        saveTrackExport(exportFileName(track, "gpx"), "application/gpx+xml", gpx.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun exportFileName(track: SavedTrack, extension: String): String {
+        val date = trackDate(track.startTimeMs).replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_')
+        return "AlpineLog_\${date.ifBlank { track.startTimeMs.toString() }}.$extension"
+    }
+
+    private fun xmlEscape(value: String): String = value
+        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace("\\"", "&quot;").replace("'", "&apos;")
+
+    private fun saveTrackExport(fileName: String, mimeType: String, bytes: ByteArray) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Could not create file in Downloads")
+                contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("Could not open exported file")
+                Toast.makeText(this, "Saved to Downloads/$fileName", Toast.LENGTH_LONG).show()
+            } else {
+                pendingExportBytes = bytes
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mimeType
+                    putExtra(Intent.EXTRA_TITLE, fileName)
+                }
+                startActivityForResult(intent, requestExportDocument)
+            }
+        } catch (e: Exception) {
+            pendingExportBytes = null
+            Toast.makeText(this, "Export failed: \${e.message ?: "storage unavailable"}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importNativeTrack() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/x-alpinelog-track"))
+        }
+        startActivityForResult(intent, requestImportTrack)
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data?.data == null) {
+            if (requestCode == requestExportDocument) pendingExportBytes = null
+            return
+        }
+        val uri = data.data!!
+        when (requestCode) {
+            requestImportTrack -> {
+                val imported = try {
+                    contentResolver.openInputStream(uri)?.use { store.importNative(it) }
+                } catch (_: Exception) { null }
+                if (imported != null) {
+                    allTracks = store.list()
+                    currentTrack = allTracks.firstOrNull()
+                    renderScreen()
+                    Toast.makeText(this, "Track imported", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "This is not a valid AlpineLog track", Toast.LENGTH_LONG).show()
+                }
+            }
+            requestExportDocument -> {
+                val bytes = pendingExportBytes
+                pendingExportBytes = null
+                if (bytes != null) {
+                    try {
+                        contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("Could not write file")
+                        Toast.makeText(this, "Track exported", Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(this, "Export failed: \${e.message ?: "storage unavailable"}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun confirmDeleteTrack(track: SavedTrack) {''',
+"track export/import UI methods")
+
+drawable=res/"drawable"
+drawable.mkdir(parents=True,exist_ok=True)
+(drawable/"ic_layers.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M12,2.5 L2.5,7.3 L12,12.1 L21.5,7.3 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M2.5,12 L12,16.8 L21.5,12" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M2.5,16.7 L12,21.5 L21.5,16.7" />
+</vector>
+""")
+(drawable/"ic_launcher_foreground.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFE32636"
+        android:pathData="M54,8 C33,8 18,23 18,44 C18,68 54,101 54,101 C54,101 90,68 90,44 C90,23 75,8 54,8 Z" />
+    <path android:fillColor="#FF171717"
+        android:pathData="M54,20 C40,20 30,30 30,44 C30,58 54,81 54,81 C54,81 78,58 78,44 C78,30 68,20 54,20 Z" />
+    <path android:fillColor="#FFE32636"
+        android:pathData="M34,64 L45,49 L53,58 L62,43 L76,64 L68,64 L62,55 L53,68 L45,59 L41,64 Z" />
+</vector>
+""")
+print("Applied native .ski import/export, GPX export, live home-location fix, rounded track menu and revised icons.")
 PY
+
+echo "Android source preparation complete."
