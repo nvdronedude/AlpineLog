@@ -677,10 +677,10 @@ replace_once(main_path,
 
 replace_once(main_path,
 '''        section.addView(text("Tracks", 22f, BLACK, true), LinearLayout.LayoutParams(0, -2, 1f))
-        section.addView(text("\${tracks.size} saved", 13f, MUTED, false))
+        section.addView(text("${tracks.size} saved", 13f, MUTED, false))
         content.addView(section)''',
 '''        section.addView(text("Tracks", 22f, BLACK, true), LinearLayout.LayoutParams(0, -2, 1f))
-        section.addView(text("\${tracks.size} saved", 13f, MUTED, false).apply {
+        section.addView(text("${tracks.size} saved", 13f, MUTED, false).apply {
             setPadding(0, 0, dp(10), 0)
         })
         val importButton = text("+", 28f, RED, true).apply {
@@ -696,8 +696,8 @@ replace_once(main_path,
 replace_once(main_path,"confirmDeleteTrack(track)\n                        true",
 "showTrackActions(track)\n                        true","track long-press action menu")
 replace_once(main_path,
-'contentDescription = "\${trackDate(track.startTimeMs)}. Long press to delete this track."',
-'contentDescription = "\${trackDate(track.startTimeMs)}. Long press for export and delete options."',
+'contentDescription = "${trackDate(track.startTimeMs)}. Long press to delete this track."',
+'contentDescription = "${trackDate(track.startTimeMs)}. Long press for export and delete options."',
 "track long-press accessibility text")
 replace_once(main_path,
 'content.addView(text("Long press a track to delete it. Tracks are stored locally on this phone.", 13f, MUTED, false)',
@@ -772,7 +772,7 @@ replace_once(main_path,"    private fun confirmDeleteTrack(track: SavedTrack) {"
 
     private fun exportFileName(track: SavedTrack, extension: String): String {
         val date = trackDate(track.startTimeMs).replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_')
-        return "AlpineLog_\${date.ifBlank { track.startTimeMs.toString() }}.$extension"
+        return "AlpineLog_${date.ifBlank { track.startTimeMs.toString() }}.$extension"
     }
 
     private fun xmlEscape(value: String): String = value
@@ -803,7 +803,7 @@ replace_once(main_path,"    private fun confirmDeleteTrack(track: SavedTrack) {"
             }
         } catch (e: Exception) {
             pendingExportBytes = null
-            Toast.makeText(this, "Export failed: \${e.message ?: "storage unavailable"}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Export failed: ${e.message ?: "storage unavailable"}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -847,7 +847,7 @@ replace_once(main_path,"    private fun confirmDeleteTrack(track: SavedTrack) {"
                             ?: throw IllegalStateException("Could not write file")
                         Toast.makeText(this, "Track exported", Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) {
-                        Toast.makeText(this, "Export failed: \${e.message ?: "storage unavailable"}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Export failed: ${e.message ?: "storage unavailable"}", Toast.LENGTH_LONG).show()
                     }
                 }
             }
