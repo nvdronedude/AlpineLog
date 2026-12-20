@@ -1396,7 +1396,7 @@ drawable.mkdir(parents=True, exist_ok=True)
 </vector>
 """)
 (root / "app/src/main/res/values/ic_launcher_background.xml").write_text(
-    '<?xml version="1.0" encoding="utf-8"?>\\n<resources><color name="ic_launcher_background">#FFFFFFFF</color></resources>\\n'
+    '<resources><color name="ic_launcher_background">#FFFFFFFF</color></resources>'
 )
 print("Applied Build 40 lift rollback/fix and requested Records, weather, icon and stat-card refinements.")
 PY
