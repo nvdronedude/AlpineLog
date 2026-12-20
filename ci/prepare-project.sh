@@ -1402,3 +1402,210 @@ print("Applied Build 40 lift rollback/fix and requested Records, weather, icon a
 PY
 
 echo "Build 40 lightweight fixes complete."
+
+
+# Build 43: navigation safe-area polish, corrected windsock, track map icon,
+# manual walking/hiking activity and a more inset launcher pin.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import re, sys
+
+root = Path(sys.argv[1])
+main_path = root / "app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+main = main_path.read_text()
+
+def replace_once(old, new, description):
+    global main
+    if old not in main:
+        if new in main:
+            return
+        raise SystemExit("Could not apply Build 43 patch: " + description)
+    main = main.replace(old, new, 1)
+
+# Raise only the navigation glyphs and labels, leaving the bar background in place.
+replace_once(
+    'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER })',
+    'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER; translationY = -dp(7).toFloat() })',
+    "navigation icon vertical offset"
+)
+replace_once(
+    'item.addView(text(label, 11f, if (page == target) RED else MUTED, page == target).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0) })',
+    'item.addView(text(label, 11f, if (page == target) RED else MUTED, page == target).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, 0); translationY = -dp(7).toFloat() })',
+    "navigation label vertical offset"
+)
+
+# A restrained rounded-square import control; no elevation/shadow.
+if 'setOnClickListener { importNativeTrack() }' not in main:
+    raise SystemExit("Could not locate import tracks button")
+main = main.replace(
+    'background = rounded(Color.WHITE, 50)\n            elevation = dp(2).toFloat()',
+    'background = rounded(0xFFF2F2F2.toInt(), 12)\n            elevation = 0f',
+    1
+)
+
+# Replace the spreadsheet-like record action glyph with a map symbol.
+lines = main.splitlines()
+map_line = None
+for i, line in enumerate(lines):
+    if 'showTrackMap(it)' in line:
+        for j in range(i, max(-1, i - 16), -1):
+            if re.search(r'val\s+mapButton\s*=\s*text\("', lines[j]):
+                map_line = j
+                break
+        break
+if map_line is None:
+    raise SystemExit("Could not locate Records map button")
+lines[map_line] = re.sub(r'(val\s+mapButton\s*=\s*text\(")[^"]+(")', r'\1🗺\2', lines[map_line], count=1)
+main = "\n".join(lines) + "\n"
+
+# Walking/hiking is an explicit manual activity, never added to automatic classifier rules.
+options_old = 'val options = arrayOf("Automatic detection", "Skiing / snowboarding", "Waiting / queue", "Lift / gondola / bus")'
+options_new = 'val options = arrayOf("Automatic detection", "Skiing / snowboarding", "Waiting / queue", "Lift / gondola / bus", "Walking / hiking")'
+if options_old not in main:
+    raise SystemExit("Could not locate manual activity choices")
+main = main.replace(options_old, options_new, 1)
+lift_case = '                    3 -> ActivityKind.LIFT\n                    else -> null'
+if lift_case not in main:
+    raise SystemExit("Could not locate manual lift activity selection")
+main = main.replace(lift_case,
+                    '                    3 -> ActivityKind.LIFT\n                    4 -> ActivityKind.WALK\n                    else -> null', 1)
+main_path.write_text(main)
+
+# Add a distinct enum value with the next free numeric code. Automatic classifier
+# code is deliberately untouched, so this value is only reached via manual choice.
+kind_files = []
+for p in root.rglob("*.kt"):
+    content = p.read_text()
+    if re.search(r'\benum\s+class\s+ActivityKind\b', content):
+        kind_files.append((p, content))
+if len(kind_files) != 1:
+    raise SystemExit("Expected exactly one ActivityKind enum; found " + str(len(kind_files)))
+kind_path, kind_source = kind_files[0]
+enum_match = re.search(r'\benum\s+class\s+ActivityKind\b[^{]*\{', kind_source)
+if not enum_match:
+    raise SystemExit("Could not parse ActivityKind enum header")
+open_brace = kind_source.find("{", enum_match.start())
+depth = 0
+close_brace = -1
+for pos in range(open_brace, len(kind_source)):
+    if kind_source[pos] == "{": depth += 1
+    elif kind_source[pos] == "}":
+        depth -= 1
+        if depth == 0:
+            close_brace = pos
+            break
+if close_brace < 0:
+    raise SystemExit("Could not find ActivityKind enum closing brace")
+enum_body = kind_source[open_brace + 1:close_brace]
+if re.search(r'\bWALK\b', enum_body):
+    pass
+else:
+    lift = re.search(
+        r'(?m)^([ \t]*)LIFT\s*\(\s*(\d+)\s*,\s*"([^"]+)"([^)]*)\)(\s*[,;]?)\s*$',
+        enum_body
+    )
+    if not lift:
+        raise SystemExit("Could not identify numeric LIFT enum entry")
+    next_code = int(lift.group(2)) + 1
+    indent = lift.group(1)
+    extra_args = lift.group(4)
+    following = enum_body[lift.end():].lstrip()
+    needs_semicolon = lift.group(5).strip() == ";" or following.startswith("companion object")
+    replacement = (
+        indent + 'LIFT(' + lift.group(2) + ', "' + lift.group(3) + '"' + extra_args + '),\n'
+        + indent + 'WALK(' + str(next_code) + ', "Walking / hiking"' + extra_args + ')'
+        + (';' if needs_semicolon else ',')
+    )
+    enum_body = enum_body[:lift.start()] + replacement + enum_body[lift.end():]
+    kind_source = kind_source[:open_brace + 1] + enum_body + kind_source[close_brace:]
+    kind_path.write_text(kind_source)
+print("Added manual ActivityKind.WALK in", kind_path.relative_to(root))
+
+# Correct windsock: broad at the mast, tapering toward the open end, with
+# alternating vertical red/white bands. Tint the whole sock red only in strong wind.
+drawable = root / "app/src/main/res/drawable"
+drawable.mkdir(parents=True, exist_ok=True)
+(drawable / "ic_windsock.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.7" android:strokeLineCap="round"
+        android:pathData="M4,2.5 L4,22 M1.8,22 L6.2,22" />
+    <path android:fillColor="#FFE32636"
+        android:pathData="M5,5 L21,9 L21,13 L5,18 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M9,6 L12,6.8 L12,16.3 L9,17 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M15,7.5 L18,8.2 L18,14.1 L15,15 Z" />
+    <path android:fillColor="#FF171717" android:strokeColor="#FF171717"
+        android:strokeWidth="0.8" android:strokeLineJoin="round"
+        android:pathData="M5,5 L21,9 L21,13 L5,18 Z" />
+</vector>
+""")
+tint_old = 'windsock.setTint(if ((weather?.windKmh?.toInt() ?: 0) >= 30) RED else BLACK)'
+tint_new = 'if ((weather?.windKmh?.toInt() ?: 0) >= 30) windsock.setTint(RED) else windsock.clearColorFilter()'
+if tint_old not in main:
+    raise SystemExit("Could not locate windsock tint rule")
+main_path.write_text(main.replace(tint_old, tint_new, 1))
+
+# A folded-map pictogram for the Records track button.
+(drawable / "ic_map.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.8" android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M2.5,6.5 L8,3.5 L16,6.5 L21.5,3.5 L21.5,17.5 L16,20.5 L8,17.5 L2.5,20.5 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.6" android:pathData="M8,3.5 L8,17.5 M16,6.5 L16,20.5" />
+    <path android:fillColor="#FFE32636"
+        android:pathData="M12,7 C9.8,7 8.5,8.6 8.5,10.5 C8.5,13.2 12,16 12,16 C12,16 15.5,13.2 15.5,10.5 C15.5,8.6 14.2,7 12,7 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M12,9 C11.2,9 10.6,9.6 10.6,10.4 C10.6,11.2 11.2,11.8 12,11.8 C12.8,11.8 13.4,11.2 13.4,10.4 C13.4,9.6 12.8,9 12,9 Z" />
+</vector>
+""")
+# Replace the button's text with the vector drawable while retaining its click behaviour.
+main = main_path.read_text()
+map_button_match = re.search(r'val\s+mapButton\s*=\s*text\("[^"]+",\s*[\d.]+f,\s*BLACK,\s*true\)\.apply\s*\{', main)
+if not map_button_match:
+    raise SystemExit("Could not locate map button declaration for drawable replacement")
+button_start = map_button_match.start()
+button_end = main.find("\n        header.addView(mapButton)", button_start)
+if button_end < 0:
+    raise SystemExit("Could not locate Records map button layout insertion")
+button_block = main[button_start:button_end]
+click = re.search(r'setOnClickListener\s*\{\s*currentTrack\?\.let\s*\{\s*showTrackMap\(it\)\s*\}\s*\}', button_block)
+if not click:
+    raise SystemExit("Could not preserve Records map button click action")
+new_button = '''val mapButton = ImageView(this).apply {
+            contentDescription = "Show track on map"
+            setImageResource(R.drawable.ic_map)
+            background = rounded(0xFFF7E5E5.toInt(), 16)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setOnClickListener { currentTrack?.let { showTrackMap(it) } }
+        }'''
+main = main[:button_start] + new_button + main[button_end:]
+main_path.write_text(main)
+
+# Launcher pin: scaled down for adaptive circular/square masks. The white sky
+# ends at the mountain ridge; the mountain silhouette and lower pin tip stay red.
+launcher = drawable / "ic_launcher_foreground.xml"
+launcher.write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFE32636"
+        android:pathData="M54,17 C37,17 25,29 25,46 C25,65 54,91 54,91 C54,91 83,65 83,46 C83,29 71,17 54,17 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M54,25 C42,25 33,34 33,46 L33,54 L45,42 L53,51 L63,38 L75,54 L75,46 C75,34 66,25 54,25 Z" />
+</vector>
+""")
+(root / "app/src/main/res/values/ic_launcher_background.xml").write_text(
+    '<resources><color name="ic_launcher_background">#FFFFFFFF</color></resources>'
+)
+
+print("Applied Build 43 navigation, windsock, map button, manual walking/hiking and launcher icon updates.")
+PY
+
+echo "Build 43 requested changes complete."
