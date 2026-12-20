@@ -39,6 +39,7 @@ jobs:
           base64 --decode source-archive/friends-feature.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
           base64 --decode source-archive/friends-map-overlay.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
           base64 --decode source-archive/friends-followup.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
+          base64 --decode source-archive/friends-qr-activity.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
       - name: Upload source snapshot for implementation
         uses: actions/upload-artifact@v7
         with:
