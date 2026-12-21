@@ -2245,28 +2245,14 @@ replace_once(
     "add persistent rename dialog helpers",
 )
 replace_once(
-    'val actions = arrayOf("Export AlpineLog track (.ski)", "Export GPX (.gpx)", "Delete track")',
-    'val actions = arrayOf("Rename track", "Export AlpineLog track (.ski)", "Export GPX (.gpx)", "Delete track")',
+    '        addAction("Export AlpineLog track (.ski)", BLACK, 0xFFF0F0F0.toInt()) { exportNativeTrack(track) }',
+    '        addAction("Rename track", BLACK, 0xFFF0F0F0.toInt()) { renameTrack(track) }\n        addAction("Export AlpineLog track (.ski)", BLACK, 0xFFF0F0F0.toInt()) { exportNativeTrack(track) }',
     "add Rename to existing export/delete menu",
 )
 replace_once(
     '.setTitle(trackDate(track.startTimeMs))',
     '.setTitle(trackDisplayName(track))',
     "show custom name in track actions menu",
-)
-replace_once(
-    '''                when (which) {
-                    0 -> exportNativeTrack(track)
-                    1 -> exportGpxTrack(track)
-                    2 -> confirmDeleteTrack(track)
-                }''',
-    '''                when (which) {
-                    0 -> renameTrack(track)
-                    1 -> exportNativeTrack(track)
-                    2 -> exportGpxTrack(track)
-                    3 -> confirmDeleteTrack(track)
-                }''',
-    "route Rename menu selection",
 )
 p.write_text(s)
 print("Added persistent track names, rename dialog and Records list display. The store's timestamp-based ordering is untouched.")
