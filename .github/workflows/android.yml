@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: write
@@ -55,6 +57,7 @@ jobs:
           retention-days: 30
 
       - name: Publish numbered GitHub Release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[no-stable-release]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APK_PATH: ${{ runner.temp }}/alpinetrack-source/AlpineLog/app/build/outputs/apk/debug/app-debug.apk
@@ -66,6 +69,7 @@ jobs:
             --prerelease
 
       - name: Refresh stable latest APK download link
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[no-stable-release]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APK_PATH: ${{ runner.temp }}/alpinetrack-source/AlpineLog/app/build/outputs/apk/debug/app-debug.apk
