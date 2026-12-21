@@ -2041,17 +2041,132 @@ replace_once(
 print("Restored the original stable map tile cache lookup.")
 PY
 
-# Diagnostic: locate every declaration/call related to the existing track map dialog.
+# Add a fixed 12-second replay controller to the existing full-screen track map.
 python3 - "$PROJECT_DIR" <<'PY'
 from pathlib import Path
-import re, sys
-root=Path(sys.argv[1])
-for p in root.rglob("*.kt"):
-    lines=p.read_text(errors="ignore").splitlines()
-    hits=[i for i,line in enumerate(lines) if "showTrackMap" in line]
-    if not hits: continue
-    print("\\n--- TRACK MAP REFERENCES:",p,"---")
-    for i in hits:
-        lo=max(0,i-15); hi=min(len(lines),i+65)
-        print("\\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi)))
+import sys
+p=Path(sys.argv[1])/"app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+s=p.read_text()
+old='''        val info = text("${trackDate(track.startTimeMs)}  ·  ${Geo.formatDistance(track.stats.skiDistanceM)} skied", 15f, BLACK, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xEFFFFFFF.toInt(), 16)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        holder.addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(24) + systemBottomInsetPx })'''
+new='''        val replayPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(0xEFFFFFFF.toInt(), 18)
+            elevation = dp(6).toFloat()
+        }
+        val info = text("${trackDate(track.startTimeMs)}  ·  ${Geo.formatDistance(track.stats.skiDistanceM)} skied", 14f, BLACK, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(4))
+        }
+        replayPanel.addView(info, LinearLayout.LayoutParams(-1, -2))
+        val replayControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val playButton = text("▶", 18f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Play track replay"
+            background = rounded(RED, 50)
+        }
+        replayControls.addView(playButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val timeline = android.widget.SeekBar(this).apply {
+            max = 12_000
+            progress = 0
+            contentDescription = "Track replay timeline"
+            progressTintList = android.content.res.ColorStateList.valueOf(RED)
+            thumbTintList = android.content.res.ColorStateList.valueOf(RED)
+        }
+        replayControls.addView(timeline, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+            leftMargin = dp(10)
+        })
+        val replayTime = text("0.0 s / 12.0 s", 11f, MUTED, false).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, 0, 0)
+        }
+        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(82), -2))
+        replayPanel.addView(replayControls)
+        holder.addView(replayPanel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            setMargins(dp(16), 0, dp(16), dp(18) + systemBottomInsetPx)
+        })
+
+        val replayHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var replayPlaying = false
+        var replayPositionMs = 0
+        var replayStartMs = 0L
+        var replayStartOffsetMs = 0
+        val replayPoints = track.points
+        fun renderReplay(positionMs: Int) {
+            if (replayPoints.isEmpty()) return
+            val index = if (replayPoints.size <= 1) 0 else
+                ((positionMs.coerceIn(0, 12_000) / 12_000.0) * (replayPoints.size - 1))
+                    .toInt().coerceIn(0, replayPoints.lastIndex)
+            map.showTrack(replayPoints.subList(0, index + 1), false)
+            replayPoints[index].let { map.setLocation(it.latitude, it.longitude) }
+            replayTime.text = String.format(Locale.US, "%.1f s / 12.0 s", positionMs / 1000.0)
+        }
+        lateinit var replayTicker: Runnable
+        replayTicker = object : Runnable {
+            override fun run() {
+                if (!replayPlaying) return
+                val elapsed = (android.os.SystemClock.uptimeMillis() - replayStartMs).toInt()
+                val next = (replayStartOffsetMs + elapsed).coerceAtMost(12_000)
+                replayPositionMs = next
+                if (timeline.progress != next) timeline.progress = next
+                renderReplay(next)
+                if (next >= 12_000) {
+                    replayPlaying = false
+                    playButton.text = "↻"
+                    playButton.contentDescription = "Replay track"
+                } else replayHandler.postDelayed(this, 16L)
+            }
+        }
+        fun pauseReplay() {
+            replayPlaying = false
+            replayHandler.removeCallbacks(replayTicker)
+            playButton.text = "▶"
+            playButton.contentDescription = "Play track replay"
+        }
+        playButton.setOnClickListener {
+            if (replayPlaying) {
+                pauseReplay()
+            } else {
+                if (replayPositionMs >= 12_000) {
+                    replayPositionMs = 0
+                    timeline.progress = 0
+                    renderReplay(0)
+                }
+                replayPlaying = true
+                replayStartOffsetMs = replayPositionMs
+                replayStartMs = android.os.SystemClock.uptimeMillis()
+                playButton.text = "Ⅱ"
+                playButton.contentDescription = "Pause track replay"
+                replayHandler.post(replayTicker)
+            }
+        }
+        timeline.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    if (replayPlaying) pauseReplay()
+                    replayPositionMs = progress
+                    renderReplay(progress)
+                }
+            }
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {
+                if (replayPlaying) pauseReplay()
+            }
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) { }
+        })
+        dialog.setOnDismissListener {
+            replayPlaying = false
+            replayHandler.removeCallbacks(replayTicker)
+        }'''
+if old not in s:
+    raise SystemExit("Could not locate existing track-map info overlay for replay controls")
+p.write_text(s.replace(old,new,1))
+print("Added a 12-second track replay with play/pause, draggable timeline and moving position marker.")
 PY
