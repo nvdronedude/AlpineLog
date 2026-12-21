@@ -829,7 +829,7 @@ new_nearest = '''            if (nearest != null) {
 replace_once(old_nearest, new_nearest, "nearest lift distance display")
 
 replace_once(
-'''        menu.addView(text("Nearby lift lines are downloaded automatically over Wi-Fi within 30 km. Map tiles load only for the area you view and are cached locally.", 13f, MUTED, false).apply { setPadding(0, dp(8), 0, dp(4)) })''',
+'''        menu.addView(text("Lift lines use Wi-Fi by default within 30 km. Enable mobile data above to allow lift downloads over cellular too; ski-lifts-only mode excludes cargo and other non-ski aerialways.", 13f, MUTED, false).apply { setPadding(0, dp(8), 0, dp(4)) })''',
 '''        menu.addView(text("Lift data", 15f, BLACK, true).apply { setPadding(0, dp(12), 0, dp(5)) })
         val liftModeRow = text(
             if (lifts.skiOnly) "Ski lifts only  ✓" else "All mapped aerialways  ✓",
