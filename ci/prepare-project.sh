@@ -2039,6 +2039,7 @@ replace_once(
 # original getCachedTile() reads disk cache synchronously, avoiding blank flashes
 # when tiles are evicted from the bounded in-memory LRU cache.
 print("Restored the original stable map tile cache lookup.")
+PY
 
 # Diagnostic for the existing track map dialog; used to anchor the replay controls.
 python3 - "$PROJECT_DIR" <<'PY'
