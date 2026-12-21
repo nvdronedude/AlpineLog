@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, feature/friends-experimental]
+    branches: [main]
   workflow_dispatch:
   pull_request:
     branches: [main]
