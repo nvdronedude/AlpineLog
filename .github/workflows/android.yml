@@ -57,7 +57,7 @@ jobs:
           retention-days: 30
 
       - name: Publish numbered GitHub Release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[no-stable-release]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APK_PATH: ${{ runner.temp }}/alpinetrack-source/AlpineLog/app/build/outputs/apk/debug/app-debug.apk
@@ -69,7 +69,7 @@ jobs:
             --prerelease
 
       - name: Refresh stable latest APK download link
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[no-stable-release]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APK_PATH: ${{ runner.temp }}/alpinetrack-source/AlpineLog/app/build/outputs/apk/debug/app-debug.apk
@@ -82,5 +82,3 @@ jobs:
             --title "AlpineTrack latest APK" \
             --notes "Latest automatically built personal-use debug APK. Built from commit ${GITHUB_SHA}. Android 16 stable SDK (API 36); minimum Android 8.0. Not tested on a physical device." \
             --prerelease
-
-# Trigger a fresh pull-request validation after enabling the PR event on the default branch.
