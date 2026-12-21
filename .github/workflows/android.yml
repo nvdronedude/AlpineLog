@@ -82,3 +82,5 @@ jobs:
             --title "AlpineTrack latest APK" \
             --notes "Latest automatically built personal-use debug APK. Built from commit ${GITHUB_SHA}. Android 16 stable SDK (API 36); minimum Android 8.0. Not tested on a physical device." \
             --prerelease
+
+# Trigger a fresh pull-request validation after enabling the PR event on the default branch.
