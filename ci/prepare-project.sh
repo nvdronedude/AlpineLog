@@ -2035,43 +2035,49 @@ replace_once(
     "enable lightweight websocket keepalive",
 )
 
-# Decode disk-cached map tiles off the UI thread. requestTile already runs on the
-# bounded tile executor; stale cached tiles remain usable when offline.
+# Restore immediate disk-cache lookup during drawing. The asynchronous-only
+# lookup caused visible blank tile flashes whenever an entry was evicted from
+# the bounded memory cache. This restores the previously stable rendering path.
 replace_once(
     map_path,
+    """    private fun getCachedTile(key: String): Bitmap? = memory.get(key)""",
     """    private fun getCachedTile(key: String): Bitmap? {
         memory.get(key)?.let { return it }
         val file = tileFile(key)
         if (!file.exists()) return null
         return try { BitmapFactory.decodeFile(file.absolutePath)?.also { memory.put(key, it) } } catch (_: Exception) { null }
     }""",
-    """    private fun getCachedTile(key: String): Bitmap? = memory.get(key)""",
-    "avoid synchronous disk bitmap decoding during map drawing",
+    "restore stable disk tile cache lookup to prevent flicker",
 )
 replace_once(
     map_path,
-    """    private fun fetchTile(key: String, url: String): Bitmap? {
-        if (!networkAllowed()) return null
-        val file = tileFile(key)
-        val meta = metaFile(key)
-        val now = System.currentTimeMillis()
-        val metadata = if (meta.exists()) meta.readLines() else emptyList()
-        val expires = metadata.getOrNull(0)?.toLongOrNull() ?: 0L
-        if (file.exists() && expires > now) return BitmapFactory.decodeFile(file.absolutePath)
-        val connection = URL(url).openConnection() as HttpURLConnection""",
-    """    private fun fetchTile(key: String, url: String): Bitmap? {
-        val file = tileFile(key)
-        val meta = metaFile(key)
-        val now = System.currentTimeMillis()
-        val metadata = if (meta.exists()) meta.readLines() else emptyList()
-        val expires = metadata.getOrNull(0)?.toLongOrNull() ?: 0L
-        if (file.exists() && expires > now) return BitmapFactory.decodeFile(file.absolutePath)
-        // Keep showing stale on-disk tiles offline; all disk decoding now happens
+    """        // Keep showing stale on-disk tiles offline; all disk decoding now happens
         // on the tile worker rather than during onDraw on the main thread.
         if (!networkAllowed()) return if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
         val connection = URL(url).openConnection() as HttpURLConnection""",
-    "load cached tiles asynchronously and retain offline cache",
+    """        if (!networkAllowed()) return null
+        val connection = URL(url).openConnection() as HttpURLConnection""",
+    "restore original offline fetch behaviour after stable cache lookup",
 )
 
-print("Applied navigation inset, lift network policy, stat duration, portrait QR, zoom, G-force, friend keepalive and map cache improvements.")
+print("Applied navigation inset, lift network policy, stat duration, portrait QR, zoom, G-force, friend keepalive and stable map cache lookup.")
+
+
+# Temporary diagnostic: emit the full track-map dialog implementation for replay integration.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])/"app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+s=p.read_text()
+start=s.find("private fun showTrackMap")
+if start < 0: raise SystemExit("showTrackMap implementation not found")
+brace=s.find("{",start)
+depth=0; end=None
+for i in range(brace,len(s)):
+    if s[i]=="{": depth+=1
+    elif s[i]=="}":
+        depth-=1
+        if depth==0: end=i+1; break
+if end is None: raise SystemExit("showTrackMap braces did not balance")
+print("\\n--- TRACK MAP IMPLEMENTATION ---\\n"+s[start:end]+"\\n--- END TRACK MAP IMPLEMENTATION ---")
 PY
