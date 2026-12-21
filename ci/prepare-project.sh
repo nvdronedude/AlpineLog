@@ -2198,11 +2198,6 @@ replace_once(
     "update track action accessibility hint",
 )
 replace_once(
-    'private fun showTrackActions(track: SavedTrack) {\n        val actions = arrayOf("Export AlpineLog track (.ski)", "Export GPX (.gpx)", "Delete track")\n        val dialog = AlertDialog.Builder(this)\n            .setTitle(trackDate(track.startTimeMs))\n            .setItems(actions) { _, which ->\n                when (which) {\n                    0 -> exportNativeTrack(track)\n                    1 -> exportGpxTrack(track)\n                    2 -> confirmDeleteTrack(track)\n                }\n            }',
-    'private fun showTrackActions(track: SavedTrack) {\n        val actions = arrayOf("Rename track", "Export AlpineLog track (.ski)", "Export GPX (.gpx)", "Delete track")\n        val dialog = AlertDialog.Builder(this)\n            .setTitle(trackDisplayName(track))\n            .setItems(actions) { _, which ->\n                when (which) {\n                    0 -> renameTrack(track)\n                    1 -> exportNativeTrack(track)\n                    2 -> exportGpxTrack(track)\n                    3 -> confirmDeleteTrack(track)\n                }\n            }',
-    "add Rename to existing export/delete menu",
-)
-replace_once(
     '    private fun showTrackActions(track: SavedTrack) {',
     '''    private fun trackNames() = getSharedPreferences("track_names", MODE_PRIVATE)
 
@@ -2213,7 +2208,6 @@ replace_once(
     private fun renameTrack(track: SavedTrack) {
         val input = EditText(this).apply {
             setSingleLine(true)
-            maxLines = 1
             filters = arrayOf(android.text.InputFilter.LengthFilter(48))
             setText(trackNames().getString(track.id, null) ?: "")
             hint = trackDate(track.startTimeMs)
@@ -2249,6 +2243,30 @@ replace_once(
 
     private fun showTrackActions(track: SavedTrack) {''',
     "add persistent rename dialog helpers",
+)
+replace_once(
+    'val actions = arrayOf("Export AlpineLog track (.ski)", "Export GPX (.gpx)", "Delete track")',
+    'val actions = arrayOf("Rename track", "Export AlpineLog track (.ski)", "Export GPX (.gpx)", "Delete track")',
+    "add Rename to existing export/delete menu",
+)
+replace_once(
+    '.setTitle(trackDate(track.startTimeMs))',
+    '.setTitle(trackDisplayName(track))',
+    "show custom name in track actions menu",
+)
+replace_once(
+    '''                when (which) {
+                    0 -> exportNativeTrack(track)
+                    1 -> exportGpxTrack(track)
+                    2 -> confirmDeleteTrack(track)
+                }''',
+    '''                when (which) {
+                    0 -> renameTrack(track)
+                    1 -> exportNativeTrack(track)
+                    2 -> exportGpxTrack(track)
+                    3 -> confirmDeleteTrack(track)
+                }''',
+    "route Rename menu selection",
 )
 p.write_text(s)
 print("Added persistent track names, rename dialog and Records list display. The store's timestamp-based ordering is untouched.")
