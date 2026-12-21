@@ -334,14 +334,24 @@ replace_once(map_path,
         }
         canvas.drawText(attribution, width - dp(if (style == Style.TERRAIN) 178f else if (drawPistes) 252f else 152f), height - dp(7f), textPaint)""",
     "terrain map attribution")
-replace_once(map_path,
-    """    private var location: Pair<Double, Double>? = null
-    private var liftLines: List<LiftLine> = emptyList()""",
-    """    private var location: Pair<Double, Double>? = null
-    private var lastCachePruneAt = 0L
-    private var lastCachePruneLocation: Pair<Double, Double>? = null
-    private var liftLines: List<LiftLine> = emptyList()""",
-    "cache pruning state")
+cache_fields_without_friends = """    private var location: Pair<Double, Double>? = null
+    private var liftLines: List<LiftLine> = emptyList()"""
+cache_fields_with_friends = """    private var location: Pair<Double, Double>? = null
+    data class FriendLocation(val name:String,val lat:Double,val lon:Double,val stale:Boolean)
+    private var friendLocations: List<FriendLocation> = emptyList()
+    private var highlightedFriend: Pair<String,Pair<Float,Float>>? = null
+    private var liftLines: List<LiftLine> = emptyList()"""
+def add_cache_prune_fields(source):
+    return source.replace(
+        "    private var liftLines: List<LiftLine> = emptyList()",
+        "    private var lastCachePruneAt = 0L\n    private var lastCachePruneLocation: Pair<Double, Double>? = null\n    private var liftLines: List<LiftLine> = emptyList()",
+        1
+    )
+current_map = map_path.read_text()
+if cache_fields_with_friends in current_map:
+    replace_once(map_path, cache_fields_with_friends, add_cache_prune_fields(cache_fields_with_friends), "cache pruning state (friends source)")
+else:
+    replace_once(map_path, cache_fields_without_friends, add_cache_prune_fields(cache_fields_without_friends), "cache pruning state (base source)")
 replace_once(map_path,
     """        location = lat to lon
         if (!drawTrack) {""",
