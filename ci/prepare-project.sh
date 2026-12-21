@@ -1722,26 +1722,96 @@ launcher.write_text("""<?xml version="1.0" encoding="utf-8"?>
 print("Applied Build 46 walking/main-activity, monochrome track icon, launcher inset and lift-load retry changes.")
 PY
 
-# Route QR scan results through the existing document import/export Activity callback.
+# Use ZXing's Activity Result API instead of the legacy IntentIntegrator/startActivityForResult path.
+# ComponentActivity owns the ActivityResultRegistry; ZXing's CaptureActivity handles camera permission.
 python3 - "$MAIN_ACTIVITY" <<'PY'
 from pathlib import Path
 import sys
-p = Path(sys.argv[1])
-s = p.read_text()
-old = """    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK || data?.data == null) {"""
-new = """    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        val friendResult = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
-        if (friendResult != null) {
-            friendResult.contents?.let { handleFriendQr(it) }
+
+path = Path(sys.argv[1])
+s = path.read_text()
+
+def replace_once(old, new, label):
+    global s
+    if old not in s:
+        if new in s:
+            return
+        raise SystemExit("Could not apply QR scanner patch: " + label)
+    s = s.replace(old, new, 1)
+
+replace_once(
+    "import com.google.zxing.integration.android.IntentIntegrator",
+    "import androidx.activity.ComponentActivity\nimport com.journeyapps.barcodescanner.ScanContract\nimport com.journeyapps.barcodescanner.ScanOptions",
+    "scanner imports",
+)
+replace_once(
+    "class MainActivity : Activity() {",
+    "class MainActivity : ComponentActivity() {",
+    "Activity Result API host activity",
+)
+replace_once(
+    "    private lateinit var friendManager: FriendManager\n",
+    """    private lateinit var friendManager: FriendManager
+    private val friendQrLauncher = registerForActivityResult(ScanContract()) { result ->
+        result.contents?.let { handleFriendQr(it) }
+    }
+""",
+    "register QR result launcher",
+)
+old_scan = """    private fun scanFriendQr() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_SCAN_QR_CAMERA)
             return
         }
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK || data?.data == null) {"""
-if old not in s:
-    raise SystemExit("Could not integrate QR scanner with existing document result callback")
-p.write_text(s.replace(old, new, 1))
+        try {
+            // Use ZXing's bundled default CaptureActivity; do not override it with a custom activity.
+            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("Scan an AlpineTrack friend QR code")
+                .setBeepEnabled(false)
+                .setBarcodeImageEnabled(false)
+                .setCameraId(0)
+                .setOrientationLocked(false)
+                .initiateScan()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not open the QR scanner: \${e.localizedMessage ?: "camera unavailable"}", Toast.LENGTH_LONG).show()
+        }
+    }"""
+new_scan = """    private fun scanFriendQr() {
+        try {
+            val options = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("Scan an AlpineTrack friend QR code")
+                setBeepEnabled(false)
+                setBarcodeImageEnabled(false)
+                setCameraId(0)
+                setOrientationLocked(false)
+            }
+            friendQrLauncher.launch(options)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not open the QR scanner: \${e.localizedMessage ?: "camera unavailable"}", Toast.LENGTH_LONG).show()
+        }
+    }"""
+replace_once(old_scan, new_scan, "replace legacy scanner launch")
+replace_once(
+    """        if (requestCode == REQ_SCAN_QR_CAMERA) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanFriendQr()
+            else Toast.makeText(this, "Camera permission is needed to scan a friend's QR code.", Toast.LENGTH_LONG).show()
+            return
+        }
+""",
+    "",
+    "remove duplicate manual camera permission flow",
+)
+replace_once(
+    "        private const val REQ_SCAN_QR_CAMERA = 44\n",
+    "",
+    "remove obsolete camera request code",
+)
+
+if "IntentIntegrator" in s or "REQ_SCAN_QR_CAMERA" in s:
+    raise SystemExit("Legacy QR scanner references remain after patch")
+path.write_text(s)
+print("Replaced legacy QR scan flow with ZXing ScanContract / Activity Result API.")
 PY
 
-echo "Build 46 requested changes complete."
+echo "QR scanner migration complete."
