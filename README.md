@@ -1,6 +1,8 @@
 # AlpineTrack
 
-**[⬇️ Download the latest AlpineTrack Android APK](https://github.com/nvdronedude/AlpineTrack/releases/download/latest-apk/app-debug.apk)**\n\n[⬇️ Download the latest experimental APK](https://github.com/nvdronedude/AlpineTrack/releases/download/latest-experimental-apk/app-debug.apk) · [Experimental build workflow](https://github.com/nvdronedude/AlpineTrack/actions/workflows/android-experimental.yml)
+**[⬇️ Download the latest AlpineTrack Android APK](https://github.com/nvdronedude/AlpineTrack/releases/download/latest-apk/app-debug.apk)**
+
+[⬇️ Download the latest experimental APK](https://github.com/nvdronedude/AlpineTrack/releases/download/latest-experimental-apk/app-debug.apk) · [Experimental build workflow](https://github.com/nvdronedude/AlpineTrack/actions/workflows/android-experimental.yml)
 
 [All builds and release notes](https://github.com/nvdronedude/AlpineTrack/releases) · [Build workflow](https://github.com/nvdronedude/AlpineTrack/actions/workflows/android.yml)
 
