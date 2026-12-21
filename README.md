@@ -1,6 +1,6 @@
 # AlpineTrack
 
-**[⬇️ Download the latest AlpineTrack Android APK](https://github.com/nvdronedude/AlpineTrack/releases/download/latest-apk/app-debug.apk)**
+**[⬇️ Download the latest AlpineTrack Android APK](https://github.com/nvdronedude/AlpineTrack/releases/download/latest-apk/app-debug.apk)**\n\n[⬇️ Download the latest experimental APK](https://github.com/nvdronedude/AlpineTrack/releases/download/latest-experimental-apk/app-debug.apk) · [Experimental build workflow](https://github.com/nvdronedude/AlpineTrack/actions/workflows/android-experimental.yml)
 
 [All builds and release notes](https://github.com/nvdronedude/AlpineTrack/releases) · [Build workflow](https://github.com/nvdronedude/AlpineTrack/actions/workflows/android.yml)
 
@@ -23,7 +23,7 @@ Open the APK link at the top of this page on your Android phone. Allow installat
 
 This is a personal-use debug build, not a Play Store release. This is a private repository, so GitHub requires an account with access to download the APK.
 
-The top link is stable and is updated after each successful Actions build. Numbered builds and release notes remain available under [Releases](https://github.com/nvdronedude/AlpineTrack/releases).
+The first link is the stable build and is updated after each successful main-branch Actions build. The experimental link is updated after each successful build from the friends-experimental branch; it is published separately and does not replace the stable APK. Numbered builds and release notes remain available under [Releases](https://github.com/nvdronedude/AlpineTrack/releases).
 
 ## Source and local build
 
