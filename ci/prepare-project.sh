@@ -336,14 +336,8 @@ replace_once(map_path,
     "terrain map attribution")
 replace_once(map_path,
     """    private var location: Pair<Double, Double>? = null
-    data class FriendLocation(val name:String,val lat:Double,val lon:Double,val stale:Boolean)
-    private var friendLocations: List<FriendLocation> = emptyList()
-    private var highlightedFriend: Pair<String,Pair<Float,Float>>? = null
     private var liftLines: List<LiftLine> = emptyList()""",
     """    private var location: Pair<Double, Double>? = null
-    data class FriendLocation(val name:String,val lat:Double,val lon:Double,val stale:Boolean)
-    private var friendLocations: List<FriendLocation> = emptyList()
-    private var highlightedFriend: Pair<String,Pair<Float,Float>>? = null
     private var lastCachePruneAt = 0L
     private var lastCachePruneLocation: Pair<Double, Double>? = null
     private var liftLines: List<LiftLine> = emptyList()""",
