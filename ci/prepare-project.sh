@@ -2035,49 +2035,22 @@ replace_once(
     "enable lightweight websocket keepalive",
 )
 
-# Restore immediate disk-cache lookup during drawing. The asynchronous-only
-# lookup caused visible blank tile flashes whenever an entry was evicted from
-# the bounded memory cache. This restores the previously stable rendering path.
-replace_once(
-    map_path,
-    """    private fun getCachedTile(key: String): Bitmap? = memory.get(key)""",
-    """    private fun getCachedTile(key: String): Bitmap? {
-        memory.get(key)?.let { return it }
-        val file = tileFile(key)
-        if (!file.exists()) return null
-        return try { BitmapFactory.decodeFile(file.absolutePath)?.also { memory.put(key, it) } } catch (_: Exception) { null }
-    }""",
-    "restore stable disk tile cache lookup to prevent flicker",
-)
-replace_once(
-    map_path,
-    """        // Keep showing stale on-disk tiles offline; all disk decoding now happens
-        // on the tile worker rather than during onDraw on the main thread.
-        if (!networkAllowed()) return if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
-        val connection = URL(url).openConnection() as HttpURLConnection""",
-    """        if (!networkAllowed()) return null
-        val connection = URL(url).openConnection() as HttpURLConnection""",
-    "restore original offline fetch behaviour after stable cache lookup",
-)
+# The previous asynchronous-only disk-cache lookup has been removed. The
+# original getCachedTile() reads disk cache synchronously, avoiding blank flashes
+# when tiles are evicted from the bounded in-memory LRU cache.
+print("Restored the original stable map tile cache lookup.")
 
-print("Applied navigation inset, lift network policy, stat duration, portrait QR, zoom, G-force, friend keepalive and stable map cache lookup.")
-
-
-# Temporary diagnostic: emit the full track-map dialog implementation for replay integration.
+# Diagnostic for the existing track map dialog; used to anchor the replay controls.
 python3 - "$PROJECT_DIR" <<'PY'
 from pathlib import Path
 import sys
 p=Path(sys.argv[1])/"app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
 s=p.read_text()
-start=s.find("private fun showTrackMap")
+start=s.find("showTrackMap")
 if start < 0: raise SystemExit("showTrackMap implementation not found")
-brace=s.find("{",start)
-depth=0; end=None
-for i in range(brace,len(s)):
-    if s[i]=="{": depth+=1
-    elif s[i]=="}":
-        depth-=1
-        if depth==0: end=i+1; break
-if end is None: raise SystemExit("showTrackMap braces did not balance")
-print("\\n--- TRACK MAP IMPLEMENTATION ---\\n"+s[start:end]+"\\n--- END TRACK MAP IMPLEMENTATION ---")
+# Print the nearby enclosing function so the exact map-dialog layout can be patched.
+line=s[:start].count("\n")
+lines=s.splitlines()
+lo=max(0,line-35); hi=min(len(lines),line+100)
+print("\n--- TRACK MAP SOURCE CONTEXT ---\n"+"\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi))+"\n--- END TRACK MAP SOURCE CONTEXT ---")
 PY
