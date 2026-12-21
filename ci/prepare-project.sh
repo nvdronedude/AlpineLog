@@ -453,8 +453,8 @@ replace_once(main_path,
     "createMapResetButton(map, topMarginDp = 166)",
     "stat-card map alignment button position")
 replace_once(main_path,
-    'setTop("reset_map_btn", if (page == Page.HOME) 234 else 142)',
-    'setTop("reset_map_btn", if (page == Page.HOME) 234 else 166)',
+    'setTop("reset_map_btn", if (page == Page.HOME) 298 else 142)',
+    'setTop("reset_map_btn", if (page == Page.HOME) 298 else 166)',
     "stat-card map alignment button inset position")
 replace_once(main_path,
     'setTop("statcard_region", 84)',
