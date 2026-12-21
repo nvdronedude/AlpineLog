@@ -1,0 +1,27 @@
+name: Deploy AlpineTrack friend relay
+
+on:
+  push:
+    branches: [feature/friends-experimental]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/deploy-relay.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Deploy Cloudflare Worker and Durable Object
+        uses: cloudflare/wrangler-action@v4
+        with:
+          workingDirectory: cloudflare
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy
+
+# Retry deployment after workers.dev onboarding.

@@ -1,0 +1,70 @@
+name: Experimental Android APK
+
+on:
+  push:
+    branches: [feature/friends-experimental]
+    paths:
+      - "source-archive/**"
+      - "ci/**"
+      - ".github/workflows/android-experimental.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+      - name: Install Android 16 SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Reassemble source
+        run: |
+          cat source-archive/alpinelog-*.b64 | base64 --decode > "$RUNNER_TEMP/AlpineLog-source.tar.xz"
+          mkdir -p "$RUNNER_TEMP/alpinetrack-source"
+          tar -xJf "$RUNNER_TEMP/AlpineLog-source.tar.xz" -C "$RUNNER_TEMP/alpinetrack-source"
+      - name: Apply Friends feature patch
+        run: |
+          base64 --decode source-archive/friends-feature.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
+          base64 --decode source-archive/friends-okhttp-imports.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
+          base64 --decode source-archive/friends-ui-changes.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
+          base64 --decode source-archive/friends-ui-followup.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
+      - name: Upload source snapshot for implementation
+        uses: actions/upload-artifact@v7
+        with:
+          name: AlpineTrack-source-snapshot
+          path: ${{ runner.temp }}/alpinetrack-source/AlpineLog
+          if-no-files-found: error
+          retention-days: 3
+      - name: Prepare project
+        run: bash ci/prepare-project.sh "$RUNNER_TEMP/alpinetrack-source/AlpineLog"
+      - name: Build APK
+        run: gradle --no-daemon -p "$RUNNER_TEMP/alpinetrack-source/AlpineLog" assembleDebug
+      - name: Upload experimental APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: AlpineTrack-experimental-debug-apk
+          path: ${{ runner.temp }}/alpinetrack-source/AlpineLog/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish latest experimental APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ runner.temp }}/alpinetrack-source/AlpineLog/app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          if gh release view latest-experimental-apk --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload latest-experimental-apk "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create latest-experimental-apk "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Latest experimental APK" --notes "Latest successful experimental AlpineTrack build. This is separate from the stable APK."
+          fi

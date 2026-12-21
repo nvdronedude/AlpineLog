@@ -334,14 +334,24 @@ replace_once(map_path,
         }
         canvas.drawText(attribution, width - dp(if (style == Style.TERRAIN) 178f else if (drawPistes) 252f else 152f), height - dp(7f), textPaint)""",
     "terrain map attribution")
-replace_once(map_path,
-    """    private var location: Pair<Double, Double>? = null
-    private var liftLines: List<LiftLine> = emptyList()""",
-    """    private var location: Pair<Double, Double>? = null
-    private var lastCachePruneAt = 0L
-    private var lastCachePruneLocation: Pair<Double, Double>? = null
-    private var liftLines: List<LiftLine> = emptyList()""",
-    "cache pruning state")
+cache_fields_without_friends = """    private var location: Pair<Double, Double>? = null
+    private var liftLines: List<LiftLine> = emptyList()"""
+cache_fields_with_friends = """    private var location: Pair<Double, Double>? = null
+    data class FriendLocation(val name:String,val lat:Double,val lon:Double,val stale:Boolean)
+    private var friendLocations: List<FriendLocation> = emptyList()
+    private var highlightedFriend: Pair<String,Pair<Float,Float>>? = null
+    private var liftLines: List<LiftLine> = emptyList()"""
+def add_cache_prune_fields(source):
+    return source.replace(
+        "    private var liftLines: List<LiftLine> = emptyList()",
+        "    private var lastCachePruneAt = 0L\n    private var lastCachePruneLocation: Pair<Double, Double>? = null\n    private var liftLines: List<LiftLine> = emptyList()",
+        1
+    )
+current_map = map_path.read_text()
+if cache_fields_with_friends in current_map:
+    replace_once(map_path, cache_fields_with_friends, add_cache_prune_fields(cache_fields_with_friends), "cache pruning state (friends source)")
+else:
+    replace_once(map_path, cache_fields_without_friends, add_cache_prune_fields(cache_fields_without_friends), "cache pruning state (base source)")
 replace_once(map_path,
     """        location = lat to lon
         if (!drawTrack) {""",
@@ -447,8 +457,8 @@ replace_once(main_path,
     "createMapResetButton(map, topMarginDp = 166)",
     "stat-card map alignment button position")
 replace_once(main_path,
-    'setTop("reset_map_btn", if (page == Page.HOME) 234 else 142)',
-    'setTop("reset_map_btn", if (page == Page.HOME) 234 else 166)',
+    'setTop("reset_map_btn", if (page == Page.HOME) 298 else 142)',
+    'setTop("reset_map_btn", if (page == Page.HOME) 298 else 166)',
     "stat-card map alignment button inset position")
 replace_once(main_path,
     'setTop("statcard_region", 84)',
@@ -1716,4 +1726,352 @@ launcher.write_text("""<?xml version="1.0" encoding="utf-8"?>
 print("Applied Build 46 walking/main-activity, monochrome track icon, launcher inset and lift-load retry changes.")
 PY
 
-echo "Build 46 requested changes complete."
+# Use ZXing's Activity Result API instead of the legacy IntentIntegrator/startActivityForResult path.
+# ComponentActivity owns the ActivityResultRegistry; ZXing's CaptureActivity handles camera permission.
+python3 - "$MAIN_ACTIVITY" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+s = path.read_text()
+
+def replace_once(old, new, label):
+    global s
+    if old not in s:
+        if new in s:
+            return
+        raise SystemExit("Could not apply QR scanner patch: " + label)
+    s = s.replace(old, new, 1)
+
+replace_once(
+    "import com.google.zxing.integration.android.IntentIntegrator",
+    "import androidx.activity.ComponentActivity\nimport com.journeyapps.barcodescanner.ScanContract\nimport com.journeyapps.barcodescanner.ScanOptions",
+    "scanner imports",
+)
+replace_once(
+    "class MainActivity : Activity() {",
+    "class MainActivity : ComponentActivity() {",
+    "Activity Result API host activity",
+)
+replace_once(
+    "    private lateinit var friendManager: FriendManager\n",
+    """    private lateinit var friendManager: FriendManager
+    private val friendQrLauncher = registerForActivityResult(ScanContract()) { result ->
+        result.contents?.let { handleFriendQr(it) }
+    }
+""",
+    "register QR result launcher",
+)
+old_scan = """    private fun scanFriendQr() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_SCAN_QR_CAMERA)
+            return
+        }
+        try {
+            // Use ZXing's bundled default CaptureActivity; do not override it with a custom activity.
+            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("Scan an AlpineTrack friend QR code")
+                .setBeepEnabled(false)
+                .setBarcodeImageEnabled(false)
+                .setCameraId(0)
+                .setOrientationLocked(false)
+                .initiateScan()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not open the QR scanner: ${e.localizedMessage ?: "camera unavailable"}", Toast.LENGTH_LONG).show()
+        }
+    }"""
+new_scan = """    private fun scanFriendQr() {
+        try {
+            val options = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("Scan an AlpineTrack friend QR code")
+                setBeepEnabled(false)
+                setBarcodeImageEnabled(false)
+                setCameraId(0)
+                setOrientationLocked(false)
+            }
+            friendQrLauncher.launch(options)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not open the QR scanner: ${e.localizedMessage ?: "camera unavailable"}", Toast.LENGTH_LONG).show()
+        }
+    }"""
+replace_once(old_scan, new_scan, "replace legacy scanner launch")
+replace_once(
+    """        if (requestCode == REQ_SCAN_QR_CAMERA) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) scanFriendQr()
+            else Toast.makeText(this, "Camera permission is needed to scan a friend's QR code.", Toast.LENGTH_LONG).show()
+            return
+        }
+""",
+    "",
+    "remove duplicate manual camera permission flow",
+)
+replace_once(
+    "override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray)",
+    "override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray)",
+    "ComponentActivity permission callback signature",
+)
+replace_once(
+    "        private const val REQ_SCAN_QR_CAMERA = 44\n",
+    "",
+    "remove obsolete camera request code",
+)
+
+if "IntentIntegrator" in s or "REQ_SCAN_QR_CAMERA" in s:
+    raise SystemExit("Legacy QR scanner references remain after patch")
+path.write_text(s)
+print("Replaced legacy QR scan flow with ZXing ScanContract / Activity Result API.")
+PY
+
+echo "QR scanner migration complete."
+
+# ScanContract and ComponentActivity are provided by AndroidX Activity.
+python3 - "$APP_BUILD" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+content = path.read_text()
+dependency = '    implementation("androidx.activity:activity-ktx:1.13.1")'
+if "androidx.activity:activity-ktx:" not in content:
+    if "dependencies {" not in content:
+        raise SystemExit("Could not locate app Gradle dependencies block")
+    content = content.replace("dependencies {", "dependencies {\n" + dependency, 1)
+    path.write_text(content)
+print("Ensured AndroidX Activity dependency for ZXing ScanContract.")
+PY
+
+# Apply the small stability and UI improvements to the unpacked Android project.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+main_path = root / "app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+map_path = root / "app/src/main/java/com/alpinelog/skitracker/OsmMapView.kt"
+lift_path = root / "app/src/main/java/com/alpinelog/skitracker/LiftRepository.kt"
+service_path = root / "app/src/main/java/com/alpinelog/skitracker/TrackingService.kt"
+friend_path = root / "app/src/main/java/com/alpinelog/skitracker/FriendManager.kt"
+
+def replace_once(path, old, new, description):
+    content = path.read_text()
+    if old not in content:
+        if new in content:
+            return
+        raise SystemExit(f"Could not apply expected patch: {description}")
+    path.write_text(content.replace(old, new, 1))
+
+# Android system navigation inset: lift the app navigation only when Android
+# reports a visible navigation bar with a real bottom inset.
+replace_once(
+    main_path,
+    "systemBottomInsetPx = insets.getInsets(WindowInsets.Type.navigationBars()).bottom",
+    """val navigationInsets = insets.getInsets(WindowInsets.Type.navigationBars())
+                systemBottomInsetPx = if (
+                    insets.isVisible(WindowInsets.Type.navigationBars()) && navigationInsets.bottom > 0
+                ) navigationInsets.bottom else 0""",
+    "detect visible Android navigation bar",
+)
+
+# The existing preference remains false by default. When enabled, it permits
+# both map tiles and nearby lift data to use cellular; otherwise Wi-Fi only.
+replace_once(
+    main_path,
+    """    private fun isWifiConnected(): Boolean {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }""",
+    """    private fun isWifiConnected(allowCellular: Boolean = false): Boolean {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            (allowCellular && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+    }""",
+    "allow lift network policy to use the map cellular preference",
+)
+replace_once(
+    main_path,
+    """        if (!isWifiConnected() || liftLoadInProgress) return""",
+    """        val allowCellular = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("cellular_tiles", false)
+        if (!isWifiConnected(allowCellular) || liftLoadInProgress) return""",
+    "lift loader cellular gate",
+)
+replace_once(
+    main_path,
+    "val result = lifts.loadOnWifi(lat, lon, force)",
+    "val result = lifts.loadOnWifi(lat, lon, force, allowCellular)",
+    "pass cellular preference to lift repository",
+)
+replace_once(
+    main_path,
+    """                mapView?.setAllowCellular(checked)
+            }""",
+    """                mapView?.setAllowCellular(checked)
+                if (checked) maybeLoadLiftsOnWifi()
+            }""",
+    "trigger lift download when mobile data is enabled",
+)
+replace_once(
+    main_path,
+    "Allow map tiles on mobile data",
+    "Allow map and lift data on mobile data",
+    "clarify mobile data preference",
+)
+replace_once(
+    main_path,
+    "Lift lines are downloaded over Wi-Fi within 30 km. Ski-lifts-only mode excludes cargo and other non-ski aerialways.",
+    "Map tiles and nearby lift data use Wi-Fi by default. Enable mobile data above to allow both; lift data covers 30 km and is cached locally.",
+    "clarify default network policy",
+)
+
+replace_once(
+    lift_path,
+    """    fun loadOnWifi(lat: Double, lon: Double, force: Boolean = false): Result<Int> =
+        synchronized(downloadLock) { loadOnWifiLocked(lat, lon, force) }
+
+    private fun isWifiConnected(): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    private fun loadOnWifiLocked(lat: Double, lon: Double, force: Boolean): Result<Int> {
+        if (!isWifiConnected()) return Result.failure(IllegalStateException("Connect to Wi-Fi to load lift data. GPS tracking itself works offline."))""",
+    """    fun loadOnWifi(lat: Double, lon: Double, force: Boolean = false, allowCellular: Boolean = false): Result<Int> =
+        synchronized(downloadLock) { loadOnWifiLocked(lat, lon, force, allowCellular) }
+
+    private fun isNetworkAllowed(allowCellular: Boolean): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            (allowCellular && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+    }
+
+    private fun loadOnWifiLocked(lat: Double, lon: Double, force: Boolean, allowCellular: Boolean): Result<Int> {
+        if (!isNetworkAllowed(allowCellular)) return Result.failure(IllegalStateException("Connect to Wi-Fi or enable mobile data for lift downloads. GPS tracking itself works offline."))""",
+    "lift repository respects Wi-Fi or explicit cellular preference",
+)
+replace_once(
+    service_path,
+    "liftRepository.loadOnWifi(lat, lon)",
+    """liftRepository.loadOnWifi(
+            lat, lon,
+            allowCellular = getSharedPreferences("ui", MODE_PRIVATE).getBoolean("cellular_tiles", false)
+        )""",
+    "tracking service shares lift network preference",
+)
+
+# Make the duration metric follow the selected skiing-only / total mode.
+replace_once(
+    main_path,
+    "    private var metricValues = mutableMapOf<String, TextView>()",
+    """    private var metricValues = mutableMapOf<String, TextView>()
+    private var metricLabels = mutableMapOf<String, TextView>()""",
+    "add metric label references",
+)
+replace_once(main_path, "        metricValues.clear()\n", "        metricValues.clear()\n        metricLabels.clear()\n", "clear metric label references")
+replace_once(
+    main_path,
+    """        row.addView(text(label, 15f, MUTED, false), LinearLayout.LayoutParams(0, -2, 1f))
+        val value = text("—", 17f, BLACK, true).apply { gravity = Gravity.END }""",
+    """        val labelView = text(label, 15f, MUTED, false)
+        metricLabels[key] = labelView
+        row.addView(labelView, LinearLayout.LayoutParams(0, -2, 1f))
+        val value = text("—", 17f, BLACK, true).apply { gravity = Gravity.END }""",
+    "retain metric labels for mode changes",
+)
+replace_once(
+    main_path,
+    """        metricValues["duration"]?.text = formatDuration(stats.durationSec)""",
+    """        metricLabels["duration"]?.text = if (showTotals) "Total time tracked" else "Time skied"
+        metricValues["duration"]?.text = formatDuration(if (showTotals) stats.durationSec else stats.skiTimeSec)""",
+    "switch duration label and value with selected statistics mode",
+)
+
+# Keep the ZXing scanner locked to the app's portrait orientation.
+replace_once(
+    main_path,
+    "setOrientationLocked(false)",
+    "setOrientationLocked(true)",
+    "lock QR scanner to portrait orientation",
+)
+
+# Increase the initial/reset map zoom by one level, without changing zoom limits.
+map_source = map_path.read_text()
+for old, new in (
+    ("private var defaultZoom = 14", "private var defaultZoom = 15"),
+    ("private var zoom = 14", "private var zoom = 15"),
+    ("defaultZoom = 14", "defaultZoom = 15"),
+    ("zoom = 14", "zoom = 15"),
+):
+    map_source = map_source.replace(old, new)
+map_path.write_text(map_source)
+
+# Small G-force reliability filter: smooth accepted samples and ignore isolated
+# readings above 3 G rather than letting sensor spikes dominate the track peak.
+replace_once(
+    service_path,
+    """        linearG = (sqrt((x * x + y * y + z * z).toDouble()) / SensorManager.GRAVITY_EARTH).coerceIn(0.0, 20.0)
+        if (linearG > peakG) peakG = linearG""",
+    """        val measuredG = sqrt((x * x + y * y + z * z).toDouble()) / SensorManager.GRAVITY_EARTH
+        if (measuredG.isFinite() && measuredG in 0.0..3.0) {
+            linearG = (linearG * 0.65 + measuredG * 0.35).coerceAtMost(3.0)
+            if (linearG > peakG) peakG = linearG
+        }""",
+    "smooth G-force and discard implausible spikes",
+)
+
+# Keep friend sockets alive and detect dead connections; the existing 15-second
+# reconnect scheduler and location update cadence remain unchanged.
+replace_once(
+    friend_path,
+    "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).build()",
+    "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).pingInterval(30,TimeUnit.SECONDS).build()",
+    "enable lightweight websocket keepalive",
+)
+
+# Decode disk-cached map tiles off the UI thread. requestTile already runs on the
+# bounded tile executor; stale cached tiles remain usable when offline.
+replace_once(
+    map_path,
+    """    private fun getCachedTile(key: String): Bitmap? {
+        memory.get(key)?.let { return it }
+        val file = tileFile(key)
+        if (!file.exists()) return null
+        return try { BitmapFactory.decodeFile(file.absolutePath)?.also { memory.put(key, it) } } catch (_: Exception) { null }
+    }""",
+    """    private fun getCachedTile(key: String): Bitmap? = memory.get(key)""",
+    "avoid synchronous disk bitmap decoding during map drawing",
+)
+replace_once(
+    map_path,
+    """    private fun fetchTile(key: String, url: String): Bitmap? {
+        if (!networkAllowed()) return null
+        val file = tileFile(key)
+        val meta = metaFile(key)
+        val now = System.currentTimeMillis()
+        val metadata = if (meta.exists()) meta.readLines() else emptyList()
+        val expires = metadata.getOrNull(0)?.toLongOrNull() ?: 0L
+        if (file.exists() && expires > now) return BitmapFactory.decodeFile(file.absolutePath)
+        val connection = URL(url).openConnection() as HttpURLConnection""",
+    """    private fun fetchTile(key: String, url: String): Bitmap? {
+        val file = tileFile(key)
+        val meta = metaFile(key)
+        val now = System.currentTimeMillis()
+        val metadata = if (meta.exists()) meta.readLines() else emptyList()
+        val expires = metadata.getOrNull(0)?.toLongOrNull() ?: 0L
+        if (file.exists() && expires > now) return BitmapFactory.decodeFile(file.absolutePath)
+        // Keep showing stale on-disk tiles offline; all disk decoding now happens
+        // on the tile worker rather than during onDraw on the main thread.
+        if (!networkAllowed()) return if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+        val connection = URL(url).openConnection() as HttpURLConnection""",
+    "load cached tiles asynchronously and retain offline cache",
+)
+
+print("Applied navigation inset, lift network policy, stat duration, portrait QR, zoom, G-force, friend keepalive and map cache improvements.")
+PY
