@@ -1921,7 +1921,7 @@ replace_once(
 )
 replace_once(
     main_path,
-    "Nearby lift lines are downloaded automatically over Wi-Fi within 30 km. Map tiles load only for the area you view and are cached locally.",
+    "Lift lines are downloaded over Wi-Fi within 30 km by default. Enable mobile data above to allow lift downloads over cellular too; ski-lifts-only mode excludes cargo and other non-ski aerialways.",
     "Map tiles and nearby lift data use Wi-Fi by default. Enable mobile data above to allow both; lift data covers 30 km and is cached locally.",
     "clarify default network policy",
 )
