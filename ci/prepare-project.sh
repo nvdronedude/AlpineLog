@@ -2041,17 +2041,17 @@ replace_once(
 print("Restored the original stable map tile cache lookup.")
 PY
 
-# Diagnostic for the existing track map dialog; used to anchor the replay controls.
+# Diagnostic: locate every declaration/call related to the existing track map dialog.
 python3 - "$PROJECT_DIR" <<'PY'
 from pathlib import Path
-import sys
-p=Path(sys.argv[1])/"app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
-s=p.read_text()
-start=s.find("showTrackMap")
-if start < 0: raise SystemExit("showTrackMap implementation not found")
-# Print the nearby enclosing function so the exact map-dialog layout can be patched.
-line=s[:start].count("\n")
-lines=s.splitlines()
-lo=max(0,line-35); hi=min(len(lines),line+100)
-print("\n--- TRACK MAP SOURCE CONTEXT ---\n"+"\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi))+"\n--- END TRACK MAP SOURCE CONTEXT ---")
+import re, sys
+root=Path(sys.argv[1])
+for p in root.rglob("*.kt"):
+    lines=p.read_text(errors="ignore").splitlines()
+    hits=[i for i,line in enumerate(lines) if "showTrackMap" in line]
+    if not hits: continue
+    print("\\n--- TRACK MAP REFERENCES:",p,"---")
+    for i in hits:
+        lo=max(0,i-15); hi=min(len(lines),i+65)
+        print("\\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi)))
 PY
