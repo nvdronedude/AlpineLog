@@ -38,6 +38,7 @@ jobs:
         run: |
           base64 --decode source-archive/friends-feature.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
           base64 --decode source-archive/friends-okhttp-imports.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
+          base64 --decode source-archive/friends-ui-changes.patch.gz.b64 | gzip --decompress | patch --strip=1 --directory="$RUNNER_TEMP/alpinetrack-source/AlpineLog" --batch
       - name: Upload source snapshot for implementation
         uses: actions/upload-artifact@v7
         with:
