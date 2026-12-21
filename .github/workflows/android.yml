@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, feature/friends-experimental]
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: write
