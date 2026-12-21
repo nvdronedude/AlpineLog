@@ -1807,6 +1807,11 @@ replace_once(
     "remove duplicate manual camera permission flow",
 )
 replace_once(
+    "override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray)",
+    "override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray)",
+    "ComponentActivity permission callback signature",
+)
+replace_once(
     "        private const val REQ_SCAN_QR_CAMERA = 44\n",
     "",
     "remove obsolete camera request code",
