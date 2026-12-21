@@ -1777,7 +1777,7 @@ old_scan = """    private fun scanFriendQr() {
                 .setOrientationLocked(false)
                 .initiateScan()
         } catch (e: Exception) {
-            Toast.makeText(this, "Could not open the QR scanner: \${e.localizedMessage ?: "camera unavailable"}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Could not open the QR scanner: ${e.localizedMessage ?: "camera unavailable"}", Toast.LENGTH_LONG).show()
         }
     }"""
 new_scan = """    private fun scanFriendQr() {
@@ -1792,7 +1792,7 @@ new_scan = """    private fun scanFriendQr() {
             }
             friendQrLauncher.launch(options)
         } catch (e: Exception) {
-            Toast.makeText(this, "Could not open the QR scanner: \${e.localizedMessage ?: "camera unavailable"}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Could not open the QR scanner: ${e.localizedMessage ?: "camera unavailable"}", Toast.LENGTH_LONG).show()
         }
     }"""
 replace_once(old_scan, new_scan, "replace legacy scanner launch")
