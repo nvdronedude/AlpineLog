@@ -1928,37 +1928,33 @@ replace_once(
 
 replace_once(
     lift_path,
-    """    fun loadOnWifi(lat: Double, lon: Double, force: Boolean = false): Result<Int> = synchronized(downloadLock) {
-        loadOnWifiLocked(lat, lon, force)
+    """    fun loadOnWifi(lat: Double, lon: Double, force: Boolean = false): Result<Int> =
+        synchronized(downloadLock) { loadOnWifiLocked(lat, lon, force) }
+
+    private fun isWifiConnected(): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     private fun loadOnWifiLocked(lat: Double, lon: Double, force: Boolean): Result<Int> {
         if (!isWifiConnected()) return Result.failure(IllegalStateException("Connect to Wi-Fi to load lift data. GPS tracking itself works offline."))""",
-    """    fun loadOnWifi(lat: Double, lon: Double, force: Boolean = false, allowCellular: Boolean = false): Result<Int> = synchronized(downloadLock) {
-        loadOnWifiLocked(lat, lon, force, allowCellular)
+    """    fun loadOnWifi(lat: Double, lon: Double, force: Boolean = false, allowCellular: Boolean = false): Result<Int> =
+        synchronized(downloadLock) { loadOnWifiLocked(lat, lon, force, allowCellular) }
+
+    private fun isNetworkAllowed(allowCellular: Boolean): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            (allowCellular && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
     }
 
     private fun loadOnWifiLocked(lat: Double, lon: Double, force: Boolean, allowCellular: Boolean): Result<Int> {
         if (!isNetworkAllowed(allowCellular)) return Result.failure(IllegalStateException("Connect to Wi-Fi or enable mobile data for lift downloads. GPS tracking itself works offline."))""",
     "lift repository respects Wi-Fi or explicit cellular preference",
-)
-replace_once(
-    lift_path,
-    """    private fun isWifiConnected(): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-    }""",
-    """    private fun isNetworkAllowed(allowCellular: Boolean): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
-            (allowCellular && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
-    }""",
-    "lift repository network capability check",
 )
 replace_once(
     service_path,
