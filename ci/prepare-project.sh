@@ -2170,3 +2170,18 @@ if old not in s:
 p.write_text(s.replace(old,new,1))
 print("Added a 12-second track replay with play/pause, draggable timeline and moving position marker.")
 PY
+
+# Inspect the Records page source to anchor persistent track renaming without changing sort order.
+python3 - "$PROJECT_DIR" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])/"app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+lines=p.read_text().splitlines()
+needles=("store.list","allTracks","Page.RECORDS","Page.RECORD","confirmDeleteTrack","showTrackActions","trackDate(","SavedTrack","Tracks")
+hits=[i for i,line in enumerate(lines) if any(n.lower() in line.lower() for n in needles)]
+print("\\n--- RECORDS TRACK SOURCE ---")
+for i in hits:
+    lo=max(0,i-12); hi=min(len(lines),i+20)
+    print("\\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi)))
+print("--- END RECORDS TRACK SOURCE ---")
+PY
