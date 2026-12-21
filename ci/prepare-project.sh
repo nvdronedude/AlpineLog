@@ -2171,17 +2171,85 @@ p.write_text(s.replace(old,new,1))
 print("Added a 12-second track replay with play/pause, draggable timeline and moving position marker.")
 PY
 
-# Inspect the Records page source to anchor persistent track renaming without changing sort order.
+# Add locally persisted custom names to Records. Names are metadata keyed by the
+# immutable track ID; they never alter filenames, timestamps, or the store's
+# existing newest-first ordering.
 python3 - "$PROJECT_DIR" <<'PY'
 from pathlib import Path
 import sys
 p=Path(sys.argv[1])/"app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
-lines=p.read_text().splitlines()
-needles=("store.list","allTracks","Page.RECORDS","Page.RECORD","confirmDeleteTrack","showTrackActions","trackDate(","SavedTrack","Tracks")
-hits=[i for i,line in enumerate(lines) if any(n.lower() in line.lower() for n in needles)]
-print("\\n--- RECORDS TRACK SOURCE ---")
-for i in hits:
-    lo=max(0,i-12); hi=min(len(lines),i+20)
-    print("\\n".join(f"{n+1}: {lines[n]}" for n in range(lo,hi)))
-print("--- END RECORDS TRACK SOURCE ---")
+s=p.read_text()
+
+def replace_once(old, new, description):
+    global s
+    if old not in s:
+        if new in s: return
+        raise SystemExit("Could not apply track rename patch: "+description)
+    s=s.replace(old,new,1)
+
+replace_once(
+    'details.addView(text(trackDate(track.startTimeMs), 16f, BLACK, true))',
+    'details.addView(text(trackDisplayName(track), 16f, BLACK, true))',
+    "show custom name in Records list",
+)
+replace_once(
+    'contentDescription = "${trackDate(track.startTimeMs)}. Long press for export and delete options."',
+    'contentDescription = "${trackDisplayName(track)}. Long press for rename, export or delete options."',
+    "update track action accessibility hint",
+)
+replace_once(
+    'private fun showTrackActions(track: SavedTrack) {\n        val actions = arrayOf("Export AlpineLog track (.ski)", "Export GPX (.gpx)", "Delete track")\n        val dialog = AlertDialog.Builder(this)\n            .setTitle(trackDate(track.startTimeMs))\n            .setItems(actions) { _, which ->\n                when (which) {\n                    0 -> exportNativeTrack(track)\n                    1 -> exportGpxTrack(track)\n                    2 -> confirmDeleteTrack(track)\n                }\n            }',
+    'private fun showTrackActions(track: SavedTrack) {\n        val actions = arrayOf("Rename track", "Export AlpineLog track (.ski)", "Export GPX (.gpx)", "Delete track")\n        val dialog = AlertDialog.Builder(this)\n            .setTitle(trackDisplayName(track))\n            .setItems(actions) { _, which ->\n                when (which) {\n                    0 -> renameTrack(track)\n                    1 -> exportNativeTrack(track)\n                    2 -> exportGpxTrack(track)\n                    3 -> confirmDeleteTrack(track)\n                }\n            }',
+    "add Rename to existing export/delete menu",
+)
+replace_once(
+    '    private fun showTrackActions(track: SavedTrack) {',
+    '''    private fun trackNames() = getSharedPreferences("track_names", MODE_PRIVATE)
+
+    private fun trackDisplayName(track: SavedTrack): String =
+        trackNames().getString(track.id, null)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: trackDate(track.startTimeMs)
+
+    private fun renameTrack(track: SavedTrack) {
+        val input = EditText(this).apply {
+            setSingleLine(true)
+            maxLines = 1
+            filters = arrayOf(android.text.InputFilter.LengthFilter(48))
+            setText(trackNames().getString(track.id, null) ?: "")
+            hint = trackDate(track.startTimeMs)
+            setSelection(text.length)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), 0)
+            addView(input, LinearLayout.LayoutParams(-1, -2))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Rename track")
+            .setView(container)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = input.text.toString().trim()
+                if (name.isBlank()) {
+                    input.error = "Enter a track name"
+                    return@setOnClickListener
+                }
+                trackNames().edit().putString(track.id, name).apply()
+                dialog.dismiss()
+                renderScreen()
+                Toast.makeText(this, "Track renamed", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(rounded(Color.WHITE, 24))
+    }
+
+    private fun showTrackActions(track: SavedTrack) {''',
+    "add persistent rename dialog helpers",
+)
+p.write_text(s)
+print("Added persistent track names, rename dialog and Records list display. The store's timestamp-based ordering is untouched.")
 PY
