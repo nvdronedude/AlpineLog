@@ -1819,3 +1819,18 @@ print("Replaced legacy QR scan flow with ZXing ScanContract / Activity Result AP
 PY
 
 echo "QR scanner migration complete."
+
+# ScanContract and ComponentActivity are provided by AndroidX Activity.
+python3 - "$APP_BUILD" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+content = path.read_text()
+dependency = '    implementation("androidx.activity:activity-ktx:1.13.1")'
+if "androidx.activity:activity-ktx:" not in content:
+    if "dependencies {" not in content:
+        raise SystemExit("Could not locate app Gradle dependencies block")
+    content = content.replace("dependencies {", "dependencies {\n" + dependency, 1)
+    path.write_text(content)
+print("Ensured AndroidX Activity dependency for ZXing ScanContract.")
+PY
