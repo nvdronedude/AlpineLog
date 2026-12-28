@@ -32,7 +32,22 @@ jobs:
           cp -a "$RUNNER_TEMP/alpinetrack-source/AlpineLog" "$RUNNER_TEMP/alpinetrack-stable"
           cp -a "$RUNNER_TEMP/alpinetrack-source/AlpineLog" "$RUNNER_TEMP/alpinetrack-experimental"
       - name: Prepare stable project
-        run: bash ci/prepare-project.sh "$RUNNER_TEMP/alpinetrack-stable"
+        run: |
+          set +e
+          bash ci/prepare-project.sh "$RUNNER_TEMP/alpinetrack-stable" 2>&1 | tee "$RUNNER_TEMP/prepare-stable.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "PREPARE_EXIT=$status"
+            exit "$status"
+          fi
+      - name: Preserve stable preparation log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stable-prepare-log
+          path: ${{ runner.temp }}/prepare-stable.log
+          if-no-files-found: warn
+          retention-days: 7
       - name: Apply shared fixes to stable project
         run: python3 ci/apply-shared-fixes.py "$RUNNER_TEMP/alpinetrack-stable"
       - name: Compile stable project
