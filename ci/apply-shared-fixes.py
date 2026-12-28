@@ -832,14 +832,14 @@ def patch_records_replay_icons(source):
         if re.search(r"\bfun\s+$", source[max(0, call_start - 12):call_start]):
             continue
         argument = call.group(1).strip()
-        if argument in ("it", "currentTrack"):
-            continue
 
-        listener = source.rfind("setOnClickListener", max(0, call_start - 1400), call_start)
+        listener = source.rfind("setOnClickListener", max(0, call_start - 1800), call_start)
         if listener < 0:
             continue
-        local_start = max(0, listener - 1000)
+        local_start = max(0, listener - 1400)
         local = source[local_start:listener]
+        if argument in ("it", "currentTrack") and "currentTrack" in local:
+            continue
 
         image_matches = list(re.finditer(r"setImageResource\(R\.drawable\.(\w+)\)", local))
         if image_matches:
@@ -886,16 +886,49 @@ main, records_replay_icon_count = patch_records_replay_icons(main)
 # The old nav condition accepted only the exact labels "Track" or "Tracks".
 # Some builds label this destination "Stats"; match either label as well as
 # the prior location-roundel glyph.
-old_nav_condition = 'if (label.equals("Track", ignoreCase = true) || label.equals("Tracks", ignoreCase = true)) {'
-new_nav_condition = """if (
+# Retarget the condition surrounding the actual folded-map ImageView. This
+# is more robust than matching the exact source line used by the earlier patch.
+icon_position = main.find("setImageResource(R.drawable.ic_nav_map)")
+if icon_position >= 0:
+    condition_start = main.rfind("if (", 0, icon_position)
+    if condition_start < 0:
+        raise SystemExit("Found ic_nav_map but not its enclosing if condition")
+    open_paren = main.find("(", condition_start)
+    depth = 0
+    condition_end = -1
+    for pos in range(open_paren, min(len(main), icon_position + 1)):
+        if main[pos] == "(":
+            depth += 1
+        elif main[pos] == ")":
+            depth -= 1
+            if depth == 0:
+                condition_end = pos
+                break
+    if condition_end < 0:
+        raise SystemExit("Could not parse the Track navigation condition")
+    broad_condition = """if (
                 label.contains("track", ignoreCase = true) ||
                 label.contains("stat", ignoreCase = true) ||
                 symbol in setOf("◉", "◎", "⊙", "⌖", "⦿", "⦾", "📍", "●", "⊕")
-            ) {"""
-if old_nav_condition in main:
-    main = main.replace(old_nav_condition, new_nav_condition, 1)
-elif new_nav_condition not in main:
-    raise SystemExit("Could not locate Track/Stats navigation icon condition")
+            )"""
+    main = main[:condition_start] + broad_condition + main[condition_end + 1:]
+else:
+    # Fallback: if the generator kept the original text-only nav glyph, wrap it.
+    nav_line = 'item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER; translationY = -dp(7).toFloat() })'
+    nav_replacement = """if (label.contains("track", ignoreCase = true) ||
+                label.contains("stat", ignoreCase = true) ||
+                symbol in setOf("◉", "◎", "⊙", "⌖", "⦿", "⦾", "📍", "●", "⊕")) {
+                item.addView(android.widget.ImageView(this).apply {
+                    contentDescription = "Track"
+                    setImageResource(R.drawable.ic_nav_map)
+                    scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                }, LinearLayout.LayoutParams(dp(27), dp(27)))
+            } else {
+                item.addView(text(symbol, 27f, if (page == target) RED else BLACK, true).apply { gravity = Gravity.CENTER })
+            }"""
+    if nav_line not in main:
+        raise SystemExit("Could not locate the Track navigation item")
+    main = main.replace(nav_line, nav_replacement, 1)
 
 
 main_path.write_text(main, encoding="utf-8")
