@@ -1726,6 +1726,9 @@ launcher.write_text("""<?xml version="1.0" encoding="utf-8"?>
 print("Applied Build 46 walking/main-activity, monochrome track icon, launcher inset and lift-load retry changes.")
 PY
 
+# The QR migration is only needed when the experimental Friends overlay is present.
+if grep -q "import com.google.zxing.integration.android.IntentIntegrator" "$MAIN_ACTIVITY" &&
+   grep -q "friendManager: FriendManager" "$MAIN_ACTIVITY"; then
 # Use ZXing's Activity Result API instead of the legacy IntentIntegrator/startActivityForResult path.
 # ComponentActivity owns the ActivityResultRegistry; ZXing's CaptureActivity handles camera permission.
 python3 - "$MAIN_ACTIVITY" <<'PY'
@@ -1824,6 +1827,9 @@ print("Replaced legacy QR scan flow with ZXing ScanContract / Activity Result AP
 PY
 
 echo "QR scanner migration complete."
+else
+    echo "Skipping optional QR scanner migration: building the no-sharing base variant."
+fi
 
 # ScanContract and ComponentActivity are provided by AndroidX Activity.
 python3 - "$APP_BUILD" <<'PY'
@@ -2028,12 +2034,13 @@ replace_once(
 
 # Keep friend sockets alive and detect dead connections; the existing 15-second
 # reconnect scheduler and location update cadence remain unchanged.
-replace_once(
-    friend_path,
-    "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).build()",
-    "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).pingInterval(30,TimeUnit.SECONDS).build()",
-    "enable lightweight websocket keepalive",
-)
+if friend_path.is_file():
+    replace_once(
+        friend_path,
+        "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).build()",
+        "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).pingInterval(30,TimeUnit.SECONDS).build()",
+        "enable lightweight websocket keepalive",
+    )
 
 # The previous asynchronous-only disk-cache lookup has been removed. The
 # original getCachedTile() reads disk cache synchronously, avoiding blank flashes
