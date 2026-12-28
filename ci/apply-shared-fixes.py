@@ -534,7 +534,7 @@ main = replace_exact(
 )
 main = replace_exact(
     main,
-    'statcardModeDescription?.text = "$modeText · \${stats.runs.size} runs"',
+    'statcardModeDescription?.text = "$modeText · ${stats.runs.size} runs"',
     "statcardModeDescription?.text = modeText",
     "separate run count from mode description",
 )
@@ -570,7 +570,7 @@ main = replace_exact(
 main = replace_exact(
     main,
     "        val stats = currentTrack?.stats ?: TrackStats()",
-    "        val stats = currentTrack?.stats ?: TrackStats()\n        statcardTitleView?.text = \"TRACK STATS · \${statcardRunCount(currentTrack)} RUNS\"",
+    "        val stats = currentTrack?.stats ?: TrackStats()\n        statcardTitleView?.text = \"TRACK STATS · ${statcardRunCount(currentTrack)} RUNS\"",
     "run count next to statcard title",
 )
 main_path.write_text(main, encoding="utf-8")
