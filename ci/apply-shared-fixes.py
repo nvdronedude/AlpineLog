@@ -181,15 +181,7 @@ patch("MainActivity.kt", [
 
         val replayHandler""", "replay speed overlay", False),
     ("""            map.showTrack(replayPoints.subList(0, index + 1), false)
-            replayPoints[index].let { point ->
-                map.setLocation(point.latitude, point.longitude)
-                val speedKmh = (point.speed * 3.6).toInt().let {
-                    val fractional = point.speed * 3.6 - it
-                    if (fractional >= 0.5) it + 1 else it
-                }.coerceIn(0, 999)
-                speedValue.text = speedKmh.toString()
-                speedBadge.contentDescription = "$speedKmh kilometres per hour at replay point"
-            }
+            replayPoints[index].let { map.setLocation(it.latitude, it.longitude) }
             replayTime.text = String.format(Locale.US, "%.1f s / 12.0 s", positionMs / 1000.0)""",
      """            map.showTrack(replayPoints.subList(0, index + 1), false)
             replayPoints[index].let { point ->
@@ -201,7 +193,7 @@ patch("MainActivity.kt", [
                 speedValue.text = speedKmh.toString()
                 speedBadge.contentDescription = "$speedKmh kilometres per hour at replay point"
             }
-            replayTime.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(replayPoints[index].timeMs))""", "replay clock label", False),
+            replayTime.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(replayPoints[index].timeMs))""", "replay speed and GPS clock label", False),
 ])
 
 patch("OsmMapView.kt", [
