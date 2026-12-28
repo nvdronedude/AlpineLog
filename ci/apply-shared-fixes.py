@@ -277,6 +277,58 @@ patch("OsmMapView.kt", [
      """    private fun drawPisteTiles(canvas: Canvas, tiles: List<VisibleTile>) {
         if (zoom < 9) return
         tiles.forEach { tile ->""", "reuse piste visible tile list", False),
+    ("""    private fun visibleTiles(): List<VisibleTile> {
+        val z = zoom
+        val n = 1 shl z
+        val c = worldPixel(centerLat, centerLon, z)
+        val left = floor((c.first - width / 2.0) / TILE).toInt()
+        val right = floor((c.first + width / 2.0) / TILE).toInt()
+        val top = floor((c.second - height / 2.0) / TILE).toInt()
+        val bottom = floor((c.second + height / 2.0) / TILE).toInt()
+        val result = mutableListOf<VisibleTile>()
+        for (tx in left..right) for (ty in top..bottom) {
+            if (ty !in 0 until n) continue
+            val x = ((tx % n) + n) % n
+            result += VisibleTile(z, x, ty, (tx * TILE - c.first + width / 2.0).toFloat(), (ty * TILE - c.second + height / 2.0).toFloat())
+        }
+        return result
+    }""",
+     """    private fun visibleTiles(): List<VisibleTile> {
+        // Request the previous raster zoom level, then draw each tile at 2x its
+        // normal size. This enlarges baked-in labels and map details while keeping
+        // the geographic area in view unchanged. Fewer tiles are needed per frame.
+        val tileScale = 2.0
+        val z = (zoom - 1).coerceAtLeast(0)
+        val n = 1 shl z
+        val c = worldPixel(centerLat, centerLon, z)
+        val halfWidth = width / (2.0 * tileScale)
+        val halfHeight = height / (2.0 * tileScale)
+        val left = floor((c.first - halfWidth) / TILE).toInt()
+        val right = floor((c.first + halfWidth) / TILE).toInt()
+        val top = floor((c.second - halfHeight) / TILE).toInt()
+        val bottom = floor((c.second + halfHeight) / TILE).toInt()
+        val result = mutableListOf<VisibleTile>()
+        for (tx in left..right) for (ty in top..bottom) {
+            if (ty !in 0 until n) continue
+            val x = ((tx % n) + n) % n
+            val leftPx = ((tx * TILE - c.first) * tileScale + width / 2.0).toFloat()
+            val topPx = ((ty * TILE - c.second) * tileScale + height / 2.0).toFloat()
+            result += VisibleTile(z, x, ty, leftPx, topPx, (TILE * tileScale).toFloat())
+        }
+        return result
+    }""", "enlarge raster tiles while preserving map coverage", False),
+    ("""    private data class VisibleTile(val z: Int, val x: Int, val y: Int, val left: Float, val top: Float)""",
+     """    private data class VisibleTile(val z: Int, val x: Int, val y: Int, val left: Float, val top: Float, val drawSize: Float)""", "raster tile draw size", False),
+    ("""            val rect = RectF(tile.left, tile.top, tile.left + TILE, tile.top + TILE)""",
+     """            val rect = RectF(tile.left, tile.top, tile.left + tile.drawSize, tile.top + tile.drawSize)""", "enlarged base tile drawing", False),
+    ("""            if (bitmap != null) canvas.drawBitmap(bitmap, null, RectF(tile.left, tile.top, tile.left + TILE, tile.top + TILE), pistePaint)""",
+     """            if (bitmap != null) canvas.drawBitmap(bitmap, null, RectF(tile.left, tile.top, tile.left + tile.drawSize, tile.top + tile.drawSize), pistePaint)""", "enlarged piste tile drawing", False),
+    ("""    private fun drawPisteTiles(canvas: Canvas, tiles: List<VisibleTile>) {
+        if (zoom < 9) return
+        tiles.forEach { tile ->""",
+     """    private fun drawPisteTiles(canvas: Canvas, tiles: List<VisibleTile>) {
+        if (zoom < 10) return
+        tiles.forEach { tile ->""", "piste source zoom minimum after raster scaling", False),
     ("""    private fun getCachedTile(key: String): Bitmap? {
         memory.get(key)?.let { return it }
         val file = tileFile(key)
