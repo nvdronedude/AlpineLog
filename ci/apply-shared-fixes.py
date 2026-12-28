@@ -281,11 +281,11 @@ patch("OsmMapView.kt", [
         return try { BitmapFactory.decodeFile(file.absolutePath)?.also { memory.put(key, it) } } catch (_: Exception) { null }
     }""",
      """    private fun getCachedTile(key: String): Bitmap? {
-        // Disk decoding is deliberately handled by the tile worker, never during onDraw().
-        // requestTile() also serves cached tiles when offline and keeps stale tiles visible
-        // while an online refresh is in progress.
-        return memory.get(key)
-    }""", "move disk bitmap decoding off UI thread", False),
+        memory.get(key)?.let { return it }
+        val file = tileFile(key)
+        if (!file.exists()) return null
+        return try { BitmapFactory.decodeFile(file.absolutePath)?.also { memory.put(key, it) } } catch (_: Exception) { null }
+    }""", "preserve synchronous disk cache hits to avoid blank tile flashes", False),
     ("""    private fun fetchTile(key: String, url: String): Bitmap? {
         if (!networkAllowed()) return null
         val file = tileFile(key)
@@ -296,26 +296,20 @@ patch("OsmMapView.kt", [
         if (file.exists() && expires > now) return BitmapFactory.decodeFile(file.absolutePath)
         val connection = URL(url).openConnection() as HttpURLConnection""",
      """    private fun fetchTile(key: String, url: String): Bitmap? {
+        if (!networkAllowed()) return null
         val file = tileFile(key)
         val meta = metaFile(key)
         val now = System.currentTimeMillis()
         val metadata = if (meta.exists()) meta.readLines() else emptyList()
         val expires = metadata.getOrNull(0)?.toLongOrNull() ?: 0L
-        val networkAvailable = networkAllowed()
-        // Decode an existing tile on the worker first. This makes cache hits asynchronous,
-        // works offline even after the memory LRU evicts a tile, and avoids a blank map while
-        // an expired tile is being refreshed.
-        val cachedBitmap = if (file.isFile) try { BitmapFactory.decodeFile(file.absolutePath) } catch (_: Exception) { null } else null
-        cachedBitmap?.let { memory.put(key, it); postInvalidate() }
-        if (cachedBitmap != null && (expires > now || !networkAvailable)) return cachedBitmap
-        if (!networkAvailable) return cachedBitmap
-        val connection = URL(url).openConnection() as HttpURLConnection""", "asynchronous cache-first tile load", False),
+        if (file.exists() && expires > now) return BitmapFactory.decodeFile(file.absolutePath)
+        val connection = URL(url).openConnection() as HttpURLConnection""", "preserve existing tile request behaviour", False),
     ("""                return BitmapFactory.decodeFile(file.absolutePath)
             }
             if (code !in 200..299) return null""",
-     """                return cachedBitmap ?: BitmapFactory.decodeFile(file.absolutePath)
+     """                return BitmapFactory.decodeFile(file.absolutePath)
             }
-            if (code !in 200..299) return cachedBitmap""", "reuse cached bitmap for HTTP 304", False),
+            if (code !in 200..299) return null""", "preserve existing HTTP 304 handling", False),
     ("""    private fun trimTileCache() {
         try {
             val files = tileDir.listFiles()?.filter { it.extension == "png" } ?: return""",
