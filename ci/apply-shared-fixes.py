@@ -456,7 +456,7 @@ if len(weather_matches) != 1:
 weather_block = """        val weatherIcon = weather?.let {
             when (it.weatherCode) {
                 0 -> "☀︎"
-                1, 2 -> "◐"
+                1, 2 -> "⛅︎"
                 3 -> "☁︎"
                 45, 48 -> "≋"
                 in 51..67, in 80..82 -> "☂︎"
