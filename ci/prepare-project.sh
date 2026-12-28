@@ -456,8 +456,12 @@ replace_once(main_path,
     "createMapResetButton(map, topMarginDp = 142)",
     "createMapResetButton(map, topMarginDp = 166)",
     "stat-card map alignment button position")
+main_source = main_path.read_text()
+old_reset_insets = 'setTop("reset_map_btn", if (page == Page.HOME) 298 else 142)'
+if old_reset_insets not in main_source:
+    old_reset_insets = 'setTop("reset_map_btn", if (page == Page.HOME) 234 else 142)'
 replace_once(main_path,
-    'setTop("reset_map_btn", if (page == Page.HOME) 298 else 142)',
+    old_reset_insets,
     'setTop("reset_map_btn", if (page == Page.HOME) 298 else 166)',
     "stat-card map alignment button inset position")
 replace_once(main_path,
@@ -1726,6 +1730,9 @@ launcher.write_text("""<?xml version="1.0" encoding="utf-8"?>
 print("Applied Build 46 walking/main-activity, monochrome track icon, launcher inset and lift-load retry changes.")
 PY
 
+# The QR migration is only needed when the experimental Friends overlay is present.
+if grep -q "import com.google.zxing.integration.android.IntentIntegrator" "$MAIN_ACTIVITY" &&
+   grep -q "friendManager: FriendManager" "$MAIN_ACTIVITY"; then
 # Use ZXing's Activity Result API instead of the legacy IntentIntegrator/startActivityForResult path.
 # ComponentActivity owns the ActivityResultRegistry; ZXing's CaptureActivity handles camera permission.
 python3 - "$MAIN_ACTIVITY" <<'PY'
@@ -1824,7 +1831,6 @@ print("Replaced legacy QR scan flow with ZXing ScanContract / Activity Result AP
 PY
 
 echo "QR scanner migration complete."
-
 # ScanContract and ComponentActivity are provided by AndroidX Activity.
 python3 - "$APP_BUILD" <<'PY'
 from pathlib import Path
@@ -1839,6 +1845,9 @@ if "androidx.activity:activity-ktx:" not in content:
     path.write_text(content)
 print("Ensured AndroidX Activity dependency for ZXing ScanContract.")
 PY
+else
+    echo "Skipping optional QR scanner migration and dependency: no Friends overlay."
+fi
 
 # Apply the small stability and UI improvements to the unpacked Android project.
 python3 - "$PROJECT_DIR" <<'PY'
@@ -1993,13 +2002,14 @@ replace_once(
     "switch duration label and value with selected statistics mode",
 )
 
-# Keep the ZXing scanner locked to the app's portrait orientation.
-replace_once(
-    main_path,
-    "setOrientationLocked(false)",
-    "setOrientationLocked(true)",
-    "lock QR scanner to portrait orientation",
-)
+# Keep the ZXing scanner locked to the app's portrait orientation when Friends is enabled.
+if friend_path.is_file():
+    replace_once(
+        main_path,
+        "setOrientationLocked(false)",
+        "setOrientationLocked(true)",
+        "lock QR scanner to portrait orientation",
+    )
 
 # Increase the initial/reset map zoom by one level, without changing zoom limits.
 map_source = map_path.read_text()
@@ -2028,12 +2038,13 @@ replace_once(
 
 # Keep friend sockets alive and detect dead connections; the existing 15-second
 # reconnect scheduler and location update cadence remain unchanged.
-replace_once(
-    friend_path,
-    "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).build()",
-    "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).pingInterval(30,TimeUnit.SECONDS).build()",
-    "enable lightweight websocket keepalive",
-)
+if friend_path.is_file():
+    replace_once(
+        friend_path,
+        "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).build()",
+        "OkHttpClient.Builder().connectTimeout(12,TimeUnit.SECONDS).readTimeout(0,TimeUnit.MILLISECONDS).pingInterval(30,TimeUnit.SECONDS).build()",
+        "enable lightweight websocket keepalive",
+    )
 
 # The previous asynchronous-only disk-cache lookup has been removed. The
 # original getCachedTile() reads disk cache synchronously, avoiding blank flashes
