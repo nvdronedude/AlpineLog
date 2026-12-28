@@ -953,36 +953,37 @@ if icon_at < 0:
 after_icon = icon_at + len(nav_icon)
 tint_line = "setColorFilter(if (page == target) RED else BLACK)"
 if tint_line not in main[max(0, icon_at - 200):icon_at + 400]:
-    main = main[:after_icon] + "\\n                    " + tint_line + main[after_icon:]
+    main = main[:after_icon] + "\n                    " + tint_line + main[after_icon:]
 
-# The Track destination has the same two-child vertical layout as Home and
-# Records. Normalize only its label TextView's font padding/baseline; leave
-# the icon and all other navigation destinations untouched.
-track_label_patch = """if (label.contains("track", ignoreCase = true) || label.contains("stat", ignoreCase = true)) {
+# Normalize the Track label after its TextView has been added. Find the
+# item.addView(text(label, ...)) expression with balanced parentheses.
+label_expr = re.search(r"item\\.addView\\(\\s*text\\(\\s*label\\b", main[icon_at:icon_at + 6000])
+if not label_expr:
+    raise SystemExit("Could not locate Track navigation label TextView")
+expr_start = icon_at + label_expr.start()
+open_at = main.find("(", expr_start)
+depth = 0
+expr_end = -1
+for pos in range(open_at, len(main)):
+    if main[pos] == "(":
+        depth += 1
+    elif main[pos] == ")":
+        depth -= 1
+        if depth == 0:
+            expr_end = pos + 1
+            break
+if expr_end < 0:
+    raise SystemExit("Could not parse Track navigation label view")
+alignment = """ 
+            if (label.contains("track", ignoreCase = true) || label.contains("stat", ignoreCase = true)) {
                 (item.getChildAt(item.childCount - 1) as? TextView)?.apply {
                     includeFontPadding = false
                     translationY = 0f
                     gravity = Gravity.CENTER
                 }
             }"""
-if track_label_patch not in main:
-    nav_add = re.search(r"(?m)^\\s*item\\.addView\\([^\\n]*\\)\\s*$", main[icon_at:icon_at + 5000])
-    if nav_add:
-        abs_end = icon_at + nav_add.end()
-        main = main[:abs_end] + "\\n            " + track_label_patch + main[abs_end:]
-    else:
-        # Alternative layout form: target the label TextView directly by its
-        # accessibility/text label, but fail rather than shifting every tab.
-        marker = 'contentDescription = "Track"'
-        marker_at = main.find(marker, icon_at)
-        if marker_at < 0:
-            raise SystemExit("Could not locate Track nav item for label alignment")
-        insert_at = main.find("),", marker_at)
-        if insert_at < 0:
-            raise SystemExit("Could not locate end of Track nav icon view")
-        # No safe insertion point in this layout form; the build log makes the
-        # condition explicit instead of silently changing other navigation items.
-        print("Track label alignment: nav item uses an alternate layout; left unchanged")
+if alignment.strip() not in main[expr_end:expr_end + 600]:
+    main = main[:expr_end] + alignment + main[expr_end:]
 
 # Force the AlertDialog's platform window background transparent, then put a
 # rounded drawable on the decor and content roots and clip both. This avoids
@@ -1003,18 +1004,18 @@ for marker in (
     if start < 0:
         raise SystemExit("Could not find dialog method: " + marker)
     candidates = [p for p in (
-        main.find("\\n    private fun ", start + 1),
-        main.find("\\n    fun ", start + 1),
-        main.find("\\n    override fun ", start + 1),
+        main.find("\n    private fun ", start + 1),
+        main.find("\n    fun ", start + 1),
+        main.find("\n    override fun ", start + 1),
     ) if p >= 0]
     end = min(candidates) if candidates else len(main)
     block = main[start:end]
     # Replace the earlier incomplete styling, if present; otherwise insert
     # immediately after the AlertDialog is shown.
     old_style = re.compile(
-        r"\\s*window\\?\\.setBackgroundDrawable\\(rounded\\(Color\\.WHITE, 24\\)\\)"
-        r"(?:\\s*window\\?\\.decorView\\?\\.background = rounded\\(Color\\.WHITE, 24\\))?"
-        r"(?:\\s*window\\?\\.decorView\\?\\.clipToOutline = true)?"
+        r"\s*window\?\.setBackgroundDrawable\(rounded\(Color\.WHITE, 24\)\)"
+        r"(?:\s*window\?\.decorView\?\.background = rounded\(Color\.WHITE, 24\))?"
+        r"(?:\s*window\?\.decorView\?\.clipToOutline = true)?"
     )
     if old_style.search(block):
         block = old_style.sub(dialog_style, block, count=1)
@@ -1023,14 +1024,14 @@ for marker in (
         if show < 0:
             raise SystemExit("No dialog show() found for " + marker)
         close = show + len(".show()")
-        block = block[:close] + ".apply {\\n" + dialog_style + "\\n        }" + block[close:]
+        block = block[:close] + ".apply {\n" + dialog_style + "\n        }" + block[close:]
     main = main[:start] + block + main[end:]
 
 # Move the time readout slightly closer to the replay bar without changing
 # the timeline's available width or touch target.
 main = main.replace(
-    "setPadding(dp(4), 0, 0, 0)\\n        }\\n        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(54), -2))",
-    "setPadding(0, 0, 0, 0)\\n        }\\n        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(50), -2))",
+    "setPadding(dp(4), 0, 0, 0)\n        }\n        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(54), -2))",
+    "setPadding(0, 0, 0, 0)\n        }\n        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(50), -2))",
     1,
 )
 
