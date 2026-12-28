@@ -456,8 +456,12 @@ replace_once(main_path,
     "createMapResetButton(map, topMarginDp = 142)",
     "createMapResetButton(map, topMarginDp = 166)",
     "stat-card map alignment button position")
+main_source = main_path.read_text()
+old_reset_insets = 'setTop("reset_map_btn", if (page == Page.HOME) 298 else 142)'
+if old_reset_insets not in main_source:
+    old_reset_insets = 'setTop("reset_map_btn", if (page == Page.HOME) 234 else 142)'
 replace_once(main_path,
-    'setTop("reset_map_btn", if (page == Page.HOME) 298 else 142)',
+    old_reset_insets,
     'setTop("reset_map_btn", if (page == Page.HOME) 298 else 166)',
     "stat-card map alignment button inset position")
 replace_once(main_path,
