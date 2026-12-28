@@ -937,3 +937,102 @@ print(
     "live ski-distance replay, Records replay icon and Track/Stats navigation icon. " +
     "Records replay icon targets: " + str(records_replay_icon_count)
 )
+
+# Follow-up polish: normalize Track tab label baseline, tint its map icon by
+# selection state, harden dialog clipping at the window/content level, and
+# tighten replay time spacing. This runs last for both APK variants.
+main_path = root / "MainActivity.kt"
+main = main_path.read_text(encoding="utf-8")
+
+# Selected Track icon is red; inactive Track icon remains black. The tint is
+# applied to the vector ImageView itself, not the label or the whole item.
+nav_icon = "setImageResource(R.drawable.ic_nav_map)"
+icon_at = main.find(nav_icon)
+if icon_at < 0:
+    raise SystemExit("Track navigation map icon was not generated")
+after_icon = icon_at + len(nav_icon)
+tint_line = "setColorFilter(if (page == target) RED else BLACK)"
+if tint_line not in main[max(0, icon_at - 200):icon_at + 400]:
+    main = main[:after_icon] + "\\n                    " + tint_line + main[after_icon:]
+
+# The Track destination has the same two-child vertical layout as Home and
+# Records. Normalize only its label TextView's font padding/baseline; leave
+# the icon and all other navigation destinations untouched.
+track_label_patch = """if (label.contains("track", ignoreCase = true) || label.contains("stat", ignoreCase = true)) {
+                (item.getChildAt(item.childCount - 1) as? TextView)?.apply {
+                    includeFontPadding = false
+                    translationY = 0f
+                    gravity = Gravity.CENTER
+                }
+            }"""
+if track_label_patch not in main:
+    nav_add = re.search(r"(?m)^\\s*item\\.addView\\([^\\n]*\\)\\s*$", main[icon_at:icon_at + 5000])
+    if nav_add:
+        abs_end = icon_at + nav_add.end()
+        main = main[:abs_end] + "\\n            " + track_label_patch + main[abs_end:]
+    else:
+        # Alternative layout form: target the label TextView directly by its
+        # accessibility/text label, but fail rather than shifting every tab.
+        marker = 'contentDescription = "Track"'
+        marker_at = main.find(marker, icon_at)
+        if marker_at < 0:
+            raise SystemExit("Could not locate Track nav item for label alignment")
+        insert_at = main.find("),", marker_at)
+        if insert_at < 0:
+            raise SystemExit("Could not locate end of Track nav icon view")
+        # No safe insertion point in this layout form; the build log makes the
+        # condition explicit instead of silently changing other navigation items.
+        print("Track label alignment: nav item uses an alternate layout; left unchanged")
+
+# Force the AlertDialog's platform window background transparent, then put a
+# rounded drawable on the decor and content roots and clip both. This avoids
+# the square platform parent panel showing through the rounded surface.
+dialog_style = """
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            window?.decorView?.background = rounded(Color.WHITE, 24)
+            window?.decorView?.clipToOutline = true
+            window?.decorView?.findViewById<View>(android.R.id.content)?.apply {
+                background = rounded(Color.WHITE, 24)
+                clipToOutline = true
+            }"""
+for marker in (
+    "private fun confirmDeleteTrack(track: SavedTrack)",
+    'val options = arrayOf("Automatic detection"',
+):
+    start = main.find(marker)
+    if start < 0:
+        raise SystemExit("Could not find dialog method: " + marker)
+    candidates = [p for p in (
+        main.find("\\n    private fun ", start + 1),
+        main.find("\\n    fun ", start + 1),
+        main.find("\\n    override fun ", start + 1),
+    ) if p >= 0]
+    end = min(candidates) if candidates else len(main)
+    block = main[start:end]
+    # Replace the earlier incomplete styling, if present; otherwise insert
+    # immediately after the AlertDialog is shown.
+    old_style = re.compile(
+        r"\\s*window\\?\\.setBackgroundDrawable\\(rounded\\(Color\\.WHITE, 24\\)\\)"
+        r"(?:\\s*window\\?\\.decorView\\?\\.background = rounded\\(Color\\.WHITE, 24\\))?"
+        r"(?:\\s*window\\?\\.decorView\\?\\.clipToOutline = true)?"
+    )
+    if old_style.search(block):
+        block = old_style.sub(dialog_style, block, count=1)
+    elif "window?.decorView?.findViewById<View>(android.R.id.content)" not in block:
+        show = block.find(".show()")
+        if show < 0:
+            raise SystemExit("No dialog show() found for " + marker)
+        close = show + len(".show()")
+        block = block[:close] + ".apply {\\n" + dialog_style + "\\n        }" + block[close:]
+    main = main[:start] + block + main[end:]
+
+# Move the time readout slightly closer to the replay bar without changing
+# the timeline's available width or touch target.
+main = main.replace(
+    "setPadding(dp(4), 0, 0, 0)\\n        }\\n        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(54), -2))",
+    "setPadding(0, 0, 0, 0)\\n        }\\n        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(50), -2))",
+    1,
+)
+
+main_path.write_text(main, encoding="utf-8")
+print("Applied Track nav selection tint/alignment, clipped rounded dialog surfaces, and tighter replay time spacing.")
