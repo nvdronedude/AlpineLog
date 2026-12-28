@@ -1831,10 +1831,6 @@ print("Replaced legacy QR scan flow with ZXing ScanContract / Activity Result AP
 PY
 
 echo "QR scanner migration complete."
-else
-    echo "Skipping optional QR scanner migration: building the no-sharing base variant."
-fi
-
 # ScanContract and ComponentActivity are provided by AndroidX Activity.
 python3 - "$APP_BUILD" <<'PY'
 from pathlib import Path
@@ -1849,6 +1845,9 @@ if "androidx.activity:activity-ktx:" not in content:
     path.write_text(content)
 print("Ensured AndroidX Activity dependency for ZXing ScanContract.")
 PY
+else
+    echo "Skipping optional QR scanner migration and dependency: no Friends overlay."
+fi
 
 # Apply the small stability and UI improvements to the unpacked Android project.
 python3 - "$PROJECT_DIR" <<'PY'
