@@ -937,3 +937,103 @@ print(
     "live ski-distance replay, Records replay icon and Track/Stats navigation icon. " +
     "Records replay icon targets: " + str(records_replay_icon_count)
 )
+
+# Follow-up polish: normalize Track tab label baseline, tint its map icon by
+# selection state, harden dialog clipping at the window/content level, and
+# tighten replay time spacing. This runs last for both APK variants.
+main_path = root / "MainActivity.kt"
+main = main_path.read_text(encoding="utf-8")
+
+# Selected Track icon is red; inactive Track icon remains black. The tint is
+# applied to the vector ImageView itself, not the label or the whole item.
+nav_icon = "setImageResource(R.drawable.ic_nav_map)"
+icon_at = main.find(nav_icon)
+if icon_at < 0:
+    raise SystemExit("Track navigation map icon was not generated")
+after_icon = icon_at + len(nav_icon)
+tint_line = "setColorFilter(if (page == target) RED else BLACK)"
+if tint_line not in main[max(0, icon_at - 200):icon_at + 400]:
+    main = main[:after_icon] + "\n                    " + tint_line + main[after_icon:]
+
+# Normalize the Track label after its TextView has been added. Find the
+# item.addView(text(label, ...)) expression with balanced parentheses.
+label_expr = re.search(r"item\.addView\(\s*text\(\s*label\b", main[icon_at:icon_at + 6000])
+if not label_expr:
+    raise SystemExit("Could not locate Track navigation label TextView")
+expr_start = icon_at + label_expr.start()
+open_at = main.find("(", expr_start)
+depth = 0
+expr_end = -1
+for pos in range(open_at, len(main)):
+    if main[pos] == "(":
+        depth += 1
+    elif main[pos] == ")":
+        depth -= 1
+        if depth == 0:
+            expr_end = pos + 1
+            break
+if expr_end < 0:
+    raise SystemExit("Could not parse Track navigation label view")
+alignment = """ 
+            if (label.contains("track", ignoreCase = true) || label.contains("stat", ignoreCase = true)) {
+                (item.getChildAt(item.childCount - 1) as? TextView)?.apply {
+                    includeFontPadding = false
+                    translationY = 0f
+                    gravity = Gravity.CENTER
+                }
+            }"""
+if alignment.strip() not in main[expr_end:expr_end + 600]:
+    main = main[:expr_end] + alignment + main[expr_end:]
+
+# Force the AlertDialog's platform window background transparent, then put a
+# rounded drawable on the decor and content roots and clip both. This avoids
+# the square platform parent panel showing through the rounded surface.
+dialog_style = """
+            window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            window?.decorView?.background = rounded(Color.WHITE, 24)
+            window?.decorView?.clipToOutline = true
+            window?.decorView?.findViewById<View>(android.R.id.content)?.apply {
+                background = rounded(Color.WHITE, 24)
+                clipToOutline = true
+            }"""
+for marker in (
+    "private fun confirmDeleteTrack(track: SavedTrack)",
+    'val options = arrayOf("Automatic detection"',
+):
+    start = main.find(marker)
+    if start < 0:
+        raise SystemExit("Could not find dialog method: " + marker)
+    candidates = [p for p in (
+        main.find("\n    private fun ", start + 1),
+        main.find("\n    fun ", start + 1),
+        main.find("\n    override fun ", start + 1),
+    ) if p >= 0]
+    end = min(candidates) if candidates else len(main)
+    block = main[start:end]
+    # Replace the earlier incomplete styling, if present; otherwise insert
+    # immediately after the AlertDialog is shown.
+    old_style = re.compile(
+        r"\s*window\?\.setBackgroundDrawable\(rounded\(Color\.WHITE, 24\)\)"
+        r"(?:\s*window\?\.decorView\?\.background = rounded\(Color\.WHITE, 24\))?"
+        r"(?:\s*window\?\.decorView\?\.clipToOutline = true)?"
+    )
+    if old_style.search(block):
+        block = old_style.sub(dialog_style, block, count=1)
+    elif "window?.decorView?.findViewById<View>(android.R.id.content)" not in block:
+        show = block.find(".show()")
+        if show < 0:
+            raise SystemExit("No dialog show() found for " + marker)
+        close = show + len(".show()")
+        block = block[:close] + ".apply {\n" + dialog_style + "\n        }" + block[close:]
+    main = main[:start] + block + main[end:]
+
+# Move the time readout slightly closer to the replay bar without changing
+# the timeline's available width or touch target.
+main = main.replace(
+    "setPadding(dp(4), 0, 0, 0)\n        }\n        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(54), -2))",
+    "setPadding(0, 0, 0, 0)\n        }\n        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(50), -2))",
+    1,
+)
+
+main_path.write_text(main, encoding="utf-8")
+print("Applied Track nav selection tint/alignment, clipped rounded dialog surfaces, and tighter replay time spacing.")
