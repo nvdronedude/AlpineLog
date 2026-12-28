@@ -2002,13 +2002,14 @@ replace_once(
     "switch duration label and value with selected statistics mode",
 )
 
-# Keep the ZXing scanner locked to the app's portrait orientation.
-replace_once(
-    main_path,
-    "setOrientationLocked(false)",
-    "setOrientationLocked(true)",
-    "lock QR scanner to portrait orientation",
-)
+# Keep the ZXing scanner locked to the app's portrait orientation when Friends is enabled.
+if friend_path.is_file():
+    replace_once(
+        main_path,
+        "setOrientationLocked(false)",
+        "setOrientationLocked(true)",
+        "lock QR scanner to portrait orientation",
+    )
 
 # Increase the initial/reset map zoom by one level, without changing zoom limits.
 map_source = map_path.read_text()
