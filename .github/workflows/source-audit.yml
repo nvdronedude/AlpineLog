@@ -31,10 +31,12 @@ jobs:
           tar -xJf "$RUNNER_TEMP/AlpineLog-source.tar.xz" -C "$RUNNER_TEMP/alpinetrack-source"
           cp -a "$RUNNER_TEMP/alpinetrack-source/AlpineLog" "$RUNNER_TEMP/alpinetrack-stable"
           cp -a "$RUNNER_TEMP/alpinetrack-source/AlpineLog" "$RUNNER_TEMP/alpinetrack-experimental"
-      - name: Prepare and build stable version without sharing
+      - name: Prepare stable project
+        run: bash ci/prepare-project.sh "$RUNNER_TEMP/alpinetrack-stable"
+      - name: Apply shared fixes to stable project
+        run: python3 ci/apply-shared-fixes.py "$RUNNER_TEMP/alpinetrack-stable"
+      - name: Compile stable project
         run: |
-          bash ci/prepare-project.sh "$RUNNER_TEMP/alpinetrack-stable"
-          python3 ci/apply-shared-fixes.py "$RUNNER_TEMP/alpinetrack-stable"
           gradle --no-daemon -p "$RUNNER_TEMP/alpinetrack-stable" assembleDebug
           cp "$RUNNER_TEMP/alpinetrack-stable/app/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/AlpineTrack-stable.apk"
       - name: Apply location-sharing overlay to experimental copy
