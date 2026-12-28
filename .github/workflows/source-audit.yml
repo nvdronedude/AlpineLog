@@ -36,18 +36,23 @@ jobs:
           set +e
           bash ci/prepare-project.sh "$RUNNER_TEMP/alpinetrack-stable" 2>&1 | tee "$RUNNER_TEMP/prepare-stable.log"
           status=${PIPESTATUS[0]}
-          if [ "$status" -ne 0 ]; then
-            echo "PREPARE_EXIT=$status"
-            exit "$status"
-          fi
-      - name: Preserve stable preparation log
+          echo "PREPARE_EXIT=$status" >> "$GITHUB_ENV"
+      - name: Preserve partially prepared stable source for diagnosis
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: stable-prepare-log
-          path: ${{ runner.temp }}/prepare-stable.log
+          name: stable-prepare-diagnostic
+          path: |
+            ${{ runner.temp }}/alpinetrack-stable
+            ${{ runner.temp }}/prepare-stable.log
           if-no-files-found: warn
           retention-days: 7
+      - name: Stop if stable preparation failed
+        run: |
+          if [ "${PREPARE_EXIT:-0}" -ne 0 ]; then
+            echo "Stable preparation failed with exit code $PREPARE_EXIT"
+            exit "$PREPARE_EXIT"
+          fi
       - name: Apply shared fixes to stable project
         run: python3 ci/apply-shared-fixes.py "$RUNNER_TEMP/alpinetrack-stable"
       - name: Compile stable project
