@@ -429,3 +429,188 @@ elif "confirmDeleteTrack(track: SavedTrack)" not in main:
 print("Applied map cache/rendering, stat-card, replay icon/time and dialog refinements.")
 
 print("Applied shared tracking recovery, live-stat, replay, map, Records, and run-matching fixes.")
+
+
+# Final cross-variant UI consistency and statcard-only run counting.
+# This runs after the Friends overlay is applied, so stable and sharing builds
+# receive the same weather/replay/statcard presentation.
+import re
+
+main_path = root / "MainActivity.kt"
+main = main_path.read_text(encoding="utf-8")
+
+def replace_exact(source, old, new, description):
+    count = source.count(old)
+    if count == 0 and new in source:
+        return source
+    if count != 1:
+        raise SystemExit(f"Expected one target for {description}, found {count}")
+    return source.replace(old, new, 1)
+
+# Keep the clear/sunny icon identical in both APK variants. Use text glyphs,
+# not the emoji returned by older weather-icon mappings.
+weather_pattern = r"(?ms)^        val weatherIcon = .*?(?=^        val wind =)"
+weather_matches = list(re.finditer(weather_pattern, main))
+if len(weather_matches) != 1:
+    raise SystemExit(f"Could not uniquely locate weather icon mapping: {len(weather_matches)}")
+weather_block = """        val weatherIcon = weather?.let {
+            when (it.weatherCode) {
+                0 -> "☀︎"
+                1, 2 -> "◐"
+                3 -> "☁︎"
+                45, 48 -> "≋"
+                in 51..67, in 80..82 -> "☂︎"
+                in 71..77, in 85..86 -> "❄︎"
+                in 95..99 -> "ϟ"
+                else -> "☁︎"
+            }
+        } ?: "☁︎"
+"""
+m = weather_matches[0]
+main = main[:m.start()] + weather_block + main[m.end():]
+
+# The progress bar remains 12 seconds long, but its label always shows the
+# wall-clock time of the current/first GPS point, including before playback.
+main = replace_exact(
+    main,
+    'val replayTime = text("0.0 s / 12.0 s", 11f, MUTED, false).apply {',
+    'val replayTime = text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(track.points.firstOrNull()?.timeMs ?: track.startTimeMs)), 11f, MUTED, false).apply {',
+    "initial replay GPS time label",
+)
+
+# Nudge the play glyph up slightly to visually centre it in its red circle.
+play_anchor = '''        val playButton = text("▶", 18f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+'''
+play_replacement = '''        val playButton = text("▶", 18f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            translationY = -dp(2).toFloat()
+'''
+main = replace_exact(main, play_anchor, play_replacement, "replay play-button centring")
+
+# Use the same red play control on the track-statcard and Records entry point.
+main = main.replace("setImageResource(R.drawable.ic_map)", "setImageResource(R.drawable.ic_replay)")
+main = main.replace(
+    """            setImageResource(R.drawable.ic_replay)
+            background = rounded(0xFFF7E5E5.toInt(), 16)
+            setPadding(dp(10), dp(10), dp(10), dp(10))""",
+    """            setImageResource(R.drawable.ic_replay)
+            background = null
+            setPadding(0, 0, 0, 0)""",
+)
+main = replace_exact(
+    main,
+    "header.addView(mapButton)",
+    "header.addView(mapButton, LinearLayout.LayoutParams(dp(42), dp(42)))",
+    "42dp statcard replay button",
+)
+
+# The S/Σ control is 42dp. Match the replay image's intrinsic size as well.
+drawable = Path(sys.argv[1]) / "app/src/main/res/drawable"
+replay_icon = drawable / "ic_replay.xml"
+if not replay_icon.is_file():
+    raise SystemExit("Replay icon drawable is missing")
+icon_source = replay_icon.read_text(encoding="utf-8")
+icon_source = icon_source.replace('android:width="36dp"', 'android:width="42dp"')
+icon_source = icon_source.replace('android:height="36dp"', 'android:height="42dp"')
+replay_icon.write_text(icon_source, encoding="utf-8")
+
+# Move the run count into the statcard title. Keep the skiing/total explanation
+# separate and calculate this display-only count from raw activity points.
+main = replace_exact(
+    main,
+    "    private var statcardModeDescription: TextView? = null",
+    "    private var statcardModeDescription: TextView? = null\n    private var statcardTitleView: TextView? = null",
+    "statcard title view",
+)
+main = replace_exact(
+    main,
+    '        cardTop.addView(text("TRACK STATS", 13f, MUTED, true), LinearLayout.LayoutParams(0, -2, 1f))',
+    '''        val statcardTitle = text("TRACK STATS", 13f, MUTED, true)
+        statcardTitleView = statcardTitle
+        cardTop.addView(statcardTitle, LinearLayout.LayoutParams(0, -2, 1f))''',
+    "statcard title binding",
+)
+main = replace_exact(
+    main,
+    'statcardModeDescription?.text = "$modeText · \${stats.runs.size} runs"',
+    "statcardModeDescription?.text = modeText",
+    "separate run count from mode description",
+)
+run_helper = '''    private fun statcardRunCount(track: SavedTrack?): Int {
+        val points = track?.points ?: return 0
+        var count = 0
+        var inSkiRun = false
+        var pauseStartedAt: Long? = null
+        for (point in points) {
+            if (point.activity == ActivityKind.SKI) {
+                if (!inSkiRun) {
+                    val pauseMs = pauseStartedAt?.let { (point.timeMs - it).coerceAtLeast(0L) }
+                    // A break of 120 seconds or less remains part of the same run.
+                    if (count == 0 || pauseMs == null || pauseMs > 120_000L) count++
+                    inSkiRun = true
+                    pauseStartedAt = null
+                }
+            } else if (inSkiRun) {
+                inSkiRun = false
+                pauseStartedAt = point.timeMs
+            }
+        }
+        return count
+    }
+
+'''
+main = replace_exact(
+    main,
+    "    private fun updateMetricValues() {",
+    run_helper + "    private fun updateMetricValues() {",
+    "display-only short-stop run counter",
+)
+main = replace_exact(
+    main,
+    "        val stats = currentTrack?.stats ?: TrackStats()",
+    "        val stats = currentTrack?.stats ?: TrackStats()\n        statcardTitleView?.text = \"TRACK STATS · \${statcardRunCount(currentTrack)} RUNS\"",
+    "run count next to statcard title",
+)
+main_path.write_text(main, encoding="utf-8")
+
+# The sharing overlay supplies FriendManager.kt only in the experimental build.
+# Keep friend locations (and their tap targets) restricted to home-map mode.
+friend_manager = root / "FriendManager.kt"
+if friend_manager.is_file():
+    map_path = root / "OsmMapView.kt"
+    map_source = map_path.read_text(encoding="utf-8")
+    map_source = replace_exact(
+        map_source,
+        "        drawFriendLocations(canvas)",
+        "        if (!drawTrack) drawFriendLocations(canvas)",
+        "draw friend locations only on home map",
+    )
+    map_source = replace_exact(
+        map_source,
+        "            val hit=friendLocations.firstOrNull { f ->",
+        "            val hit = if (drawTrack) null else friendLocations.firstOrNull { f ->",
+        "friend hit testing only on home map",
+    )
+    map_path.write_text(map_source, encoding="utf-8")
+
+# Keep the navigation Track icon as the former folded map/pin pictogram,
+# monochrome and without a background. The replay icon is now separate.
+(drawable / "ic_nav_map.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="27dp" android:height="27dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.8" android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M2.5,6.5 L8,3.5 L16,6.5 L21.5,3.5 L21.5,17.5 L16,20.5 L8,17.5 L2.5,20.5 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF171717"
+        android:strokeWidth="1.6" android:pathData="M8,3.5 L8,17.5 M16,6.5 L16,20.5" />
+    <path android:fillColor="#FF171717"
+        android:pathData="M12,7 C9.8,7 8.5,8.6 8.5,10.5 C8.5,13.2 12,16 12,16 C12,16 15.5,13.2 15.5,10.5 C15.5,8.6 14.2,7 12,7 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M12,9 C11.2,9 10.6,9.6 10.6,10.4 C10.6,11.2 11.2,11.8 12,11.8 C12.8,11.8 13.4,11.2 13.4,10.4 C13.4,9.6 12.8,9 12,9 Z" />
+</vector>
+""", encoding="utf-8")
+
+print("Applied cross-variant weather, replay, statcard-run and Friends map-scope fixes.")
