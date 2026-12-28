@@ -243,12 +243,11 @@ patch("MainActivity.kt", [
      """        val description = text("", 13f, MUTED, false).apply { setPadding(0, dp(5), 0, dp(9)) }
         statcardModeDescription = description
         card.addView(description)""", "stat-card mode description binding", False),
-    ("""        val repeated = currentTrack?.let { fastestRepeatedRun(listOf(it)) }
-        metricValues["duration"]?.text = formatDuration(stats.durationSec)""",
+    ("""        val repeated = currentTrack?.let { fastestRepeatedRun(listOf(it)) }""",
      """        val repeated = currentTrack?.let { fastestRepeatedRun(listOf(it)) }
         val modeText = if (showTotals) "Showing all movement · tap S for skiing only" else "Showing skiing only · tap Σ for total"
-        statcardModeDescription?.text = "$modeText · ${stats.runs.size} runs"
-        metricValues["duration"]?.text = formatDuration(stats.durationSec)""", "live stat-card mode and run count", False),
+        statcardModeDescription?.text = "$modeText · ${stats.runs.size} runs" """.rstrip(),
+     "live stat-card mode and run count", False),
     ("""            post { offsetTrackViewUp(62f * resources.displayMetrics.density) }""",
      """            post { offsetTrackViewUp(90f * resources.displayMetrics.density) }""", "raise track map above stats card", False),
 ])
