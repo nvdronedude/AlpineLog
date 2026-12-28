@@ -238,6 +238,10 @@ patch("MainActivity.kt", [
     ("""    private var showTotals = false""",
      """    private var showTotals = false
     private var statcardModeDescription: TextView? = null""", "stat-card mode description view", False),
+    ("""        val toggle = text(if (showTotals) "Σ" else "S", 19f, Color.WHITE, true).apply {""",
+     """        val toggle = text(if (showTotals) "S" else "Σ", 19f, Color.WHITE, true).apply {""", "stat-card toggle shows the alternate mode", False),
+    ("""                text = if (showTotals) "Σ" else "S" """.rstrip(),
+     """                text = if (showTotals) "S" else "Σ" """.rstrip(), "stat-card toggle icon stays in sync", False),
     ("""        val description = text(if (showTotals) "Showing all movement" else "Showing skiing only · tap Σ for total", 13f, MUTED, false).apply { setPadding(0, dp(5), 0, dp(9)) }
         card.addView(description)""",
      """        val description = text("", 13f, MUTED, false).apply { setPadding(0, dp(5), 0, dp(9)) }
