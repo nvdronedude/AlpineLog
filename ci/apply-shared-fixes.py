@@ -98,10 +98,10 @@ patch("TrackingService.kt", [
         // The last durable checkpoint is recovered as a saved track the next time the app opens.
         return START_NOT_STICKY""", "do not restart service with a new track", False),
     ("""        running.set(true)
-        FriendManager.get(this)""",
+""",
      """        running.set(true)
         isRunningInProcess = true
-        FriendManager.get(this)""", "service process-state marker", False),
+""", "service process-state marker", False),
     ("""    private fun stopAndSave() {
         if (!running.getAndSet(false)) { stopSelf(); return }""",
      """    private fun stopAndSave() {
