@@ -777,11 +777,24 @@ def round_dialog_in_method(source, marker, description):
         name = variable_show.group(1)
         close = variable_show.end()
         style = (
-            "\n        " + name + ".window?.setBackgroundDrawable(rounded(Color.WHITE, 24))" +
-            "\n        " + name + ".window?.decorView?.background = rounded(Color.WHITE, 24)" +
-            "\n        " + name + ".window?.decorView?.clipToOutline = true"
+            "\n            window?.setBackgroundDrawable(rounded(Color.WHITE, 24))" +
+            "\n            window?.decorView?.background = rounded(Color.WHITE, 24)" +
+            "\n            window?.decorView?.clipToOutline = true"
         )
-        block = block[:close] + style + block[close:]
+        apply_suffix = re.match(r"\s*\.apply\s*\{", block[close:])
+        if apply_suffix:
+            open_brace = close + apply_suffix.end() - 1
+            close_brace = block.find("}", open_brace + 1)
+            if close_brace < 0:
+                raise SystemExit("Could not close the dialog styling apply block")
+            block = block[:close_brace] + style + block[close_brace:]
+        else:
+            style = (
+                "\n        " + name + ".window?.setBackgroundDrawable(rounded(Color.WHITE, 24))" +
+                "\n        " + name + ".window?.decorView?.background = rounded(Color.WHITE, 24)" +
+                "\n        " + name + ".window?.decorView?.clipToOutline = true"
+            )
+            block = block[:close] + style + block[close:]
     else:
         builder_show = re.search(r"\.show\(\)", block)
         if not builder_show:
