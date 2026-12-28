@@ -624,3 +624,270 @@ if friend_manager.is_file():
 """, encoding="utf-8")
 
 print("Applied cross-variant weather, replay, statcard-run and Friends map-scope fixes.")
+
+
+# Final UI correction pass. Kept in this shared script so stable and
+# experimental APKs receive identical menu, replay and navigation fixes.
+main_path = root / "MainActivity.kt"
+main = main_path.read_text(encoding="utf-8")
+
+
+def final_replace(old, new, description):
+    global main
+    if old not in main:
+        if new in main:
+            return
+        raise SystemExit("Could not apply final UI fix: " + description)
+    main = main.replace(old, new, 1)
+
+
+# Replace the font-drawn play triangle with the actual red replay vector.
+# This avoids TextView glyph clipping and removes the previous upward offset.
+old_play_button = """        val playButton = text("▶", 18f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            translationY = -dp(2).toFloat()
+            contentDescription = "Play track replay"
+            background = rounded(RED, 50)
+        }"""
+new_play_button = """        val playButton = text("", 1f, Color.TRANSPARENT, true).apply {
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Play track replay"
+            background = getDrawable(R.drawable.ic_replay)
+        }"""
+final_replace(old_play_button, new_play_button, "replay play button artwork")
+for old_glyph in ('playButton.text = "↻"', 'playButton.text = "▶"', 'playButton.text = "Ⅱ"'):
+    main = main.replace(old_glyph, 'playButton.text = ""')
+
+
+# Widen the timeline and bring the GPS clock label closer to it.
+final_replace(
+    """        replayControls.addView(timeline, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+            leftMargin = dp(10)
+        })""",
+    """        replayControls.addView(timeline, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+            leftMargin = dp(8)
+        })""",
+    "replay timeline sizing",
+)
+final_replace(
+    """            setPadding(dp(8), 0, 0, 0)
+        }
+        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(82), -2))""",
+    """            setPadding(dp(4), 0, 0, 0)
+        }
+        replayControls.addView(replayTime, LinearLayout.LayoutParams(dp(54), -2))""",
+    "replay clock spacing",
+)
+final_replace(
+    """            setMargins(dp(16), 0, dp(16), dp(18) + systemBottomInsetPx)
+        })""",
+    """            setMargins(dp(10), 0, dp(10), dp(18) + systemBottomInsetPx)
+        })""",
+    "replay panel width",
+)
+main = main.replace(
+    "setPadding(dp(14), dp(10), dp(14), dp(10))",
+    "setPadding(dp(12), dp(10), dp(12), dp(10))",
+    1,
+)
+
+
+# Precompute cumulative distance along consecutive SKI GPS samples. Non-ski
+# activities do not count, and implausible jumps are ignored.
+replay_anchor = """        val replayPoints = track.points
+        fun renderReplay(positionMs: Int) {"""
+replay_replacement = """        val replayPoints = track.points
+        val replaySkiDistanceAtPoint = DoubleArray(replayPoints.size)
+        var replaySkiDistanceMeters = 0.0
+        for (pointIndex in replayPoints.indices) {
+            if (pointIndex > 0) {
+                val previous = replayPoints[pointIndex - 1]
+                val current = replayPoints[pointIndex]
+                if (previous.activity == ActivityKind.SKI && current.activity == ActivityKind.SKI) {
+                    val segmentMeters = Geo.distance(
+                        previous.latitude, previous.longitude,
+                        current.latitude, current.longitude
+                    )
+                    if (segmentMeters.isFinite() && segmentMeters > 0.0 && segmentMeters <= 250.0) {
+                        replaySkiDistanceMeters += segmentMeters
+                    }
+                }
+            }
+            replaySkiDistanceAtPoint[pointIndex] = replaySkiDistanceMeters
+        }
+        info.text = trackDate(track.startTimeMs) + "  ·  0.00 km skied"
+        fun renderReplay(positionMs: Int) {"""
+final_replace(replay_anchor, replay_replacement, "cumulative replay ski distance")
+replay_clock = '            replayTime.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(replayPoints[index].timeMs))'
+replay_update = """            info.text = trackDate(track.startTimeMs) + "  ·  " +
+                String.format(Locale.US, "%.2f km", replaySkiDistanceAtPoint[index] / 1000.0) + " skied"
+            replayTime.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(replayPoints[index].timeMs))"""
+final_replace(replay_clock, replay_update, "live replay ski-distance label")
+
+# The original value shown before replay starts is also dynamic from the
+# first point, not the finished track's final aggregate.
+info_lines = main.splitlines()
+for line_index, line in enumerate(info_lines):
+    if 'val info = text(' in line and "track.stats.skiDistanceM" in line:
+        indent = line[:len(line) - len(line.lstrip())]
+        info_lines[line_index] = (
+            indent + 'val info = text(trackDate(track.startTimeMs) + "  ·  0.00 km skied", '
+            '14f, BLACK, true).apply {'
+        )
+        break
+main = "\n".join(info_lines) + "\n"
+
+
+# Round the AlertDialog window and its decor view. The decor outline clipping
+# prevents the platform's rectangular panel from showing through the corners.
+def method_bounds(source, marker):
+    idx = source.find(marker)
+    if idx < 0:
+        raise SystemExit("Could not locate dialog source: " + marker)
+    starts = [
+        source.rfind("\n    private fun ", 0, idx),
+        source.rfind("\n    fun ", 0, idx),
+        source.rfind("\n    override fun ", 0, idx),
+    ]
+    start = max(starts)
+    if start < 0:
+        start = 0
+    ends = [
+        value for value in (
+            source.find("\n    private fun ", idx + 1),
+            source.find("\n    fun ", idx + 1),
+            source.find("\n    override fun ", idx + 1),
+        ) if value >= 0
+    ]
+    return start, min(ends) if ends else len(source)
+
+
+def round_dialog_in_method(source, marker, description):
+    start, end = method_bounds(source, marker)
+    block = source[start:end]
+    if "decorView?.clipToOutline = true" in block:
+        return source
+
+    # Existing variable-based dialog.show() form.
+    variable_show = re.search(r"\b([A-Za-z_]\w*)\.show\(\)", block)
+    if variable_show:
+        name = variable_show.group(1)
+        close = variable_show.end()
+        style = (
+            "\n        " + name + ".window?.setBackgroundDrawable(rounded(Color.WHITE, 24))" +
+            "\n        " + name + ".window?.decorView?.background = rounded(Color.WHITE, 24)" +
+            "\n        " + name + ".window?.decorView?.clipToOutline = true"
+        )
+        block = block[:close] + style + block[close:]
+    else:
+        builder_show = re.search(r"\.show\(\)", block)
+        if not builder_show:
+            raise SystemExit("No AlertDialog show() found for " + description)
+        block = block[:builder_show.start()] + (
+            ".show().apply {\n"
+            "            window?.setBackgroundDrawable(rounded(Color.WHITE, 24))\n"
+            "            window?.decorView?.background = rounded(Color.WHITE, 24)\n"
+            "            window?.decorView?.clipToOutline = true\n"
+            "        }"
+        ) + block[builder_show.end():]
+    return source[:start] + block + source[end:]
+
+
+main = round_dialog_in_method(
+    main,
+    "private fun confirmDeleteTrack(track: SavedTrack)",
+    "delete this track",
+)
+main = round_dialog_in_method(
+    main,
+    'val options = arrayOf("Automatic detection"',
+    "select activity manually",
+)
+
+
+# The previous icon replacement changed the stat-card replay button only.
+# Find separate Records click targets that open a saved track map and replace
+# their location glyph/image with the same replay artwork.
+def patch_records_replay_icons(source):
+    patched = 0
+    calls = list(re.finditer(r"\bshowTrackMap\s*\(([^)]*)\)", source))
+    for call in reversed(calls):
+        call_start = call.start()
+        if re.search(r"\bfun\s+$", source[max(0, call_start - 12):call_start]):
+            continue
+        argument = call.group(1).strip()
+        if argument in ("it", "currentTrack"):
+            continue
+
+        listener = source.rfind("setOnClickListener", max(0, call_start - 1400), call_start)
+        if listener < 0:
+            continue
+        local_start = max(0, listener - 1000)
+        local = source[local_start:listener]
+
+        image_matches = list(re.finditer(r"setImageResource\(R\.drawable\.(\w+)\)", local))
+        if image_matches:
+            chosen_image = image_matches[-1]
+            abs_start = local_start + chosen_image.start()
+            abs_end = local_start + chosen_image.end()
+            old_image = source[abs_start:abs_end]
+            if old_image != "setImageResource(R.drawable.ic_replay)":
+                source = source[:abs_start] + "setImageResource(R.drawable.ic_replay)" + source[abs_end:]
+            patched += 1
+            continue
+
+        text_matches = list(re.finditer(
+            r'text\(\s*"([^"]{1,4})"\s*,\s*[^,\n]+,\s*[^,\n]+,\s*(?:true|false)\s*\)',
+            local
+        ))
+        symbol_candidates = [
+            match for match in text_matches
+            if any(not char.isalnum() and char not in " .,:;+-" for char in match.group(1))
+        ]
+        if not symbol_candidates:
+            continue
+        chosen = symbol_candidates[-1]
+        absolute_start = local_start + chosen.start()
+        absolute_end = local_start + chosen.end()
+        replacement = 'text("", 1f, Color.TRANSPARENT, true)'
+        source = source[:absolute_start] + replacement + source[absolute_end:]
+
+        # The button is generally created with TextView.apply { ... }; placing
+        # the vector assignment before its click listener keeps its action intact.
+        listener = source.rfind("setOnClickListener", local_start, call_start + 100)
+        source = source[:listener] + (
+            "setTextColor(Color.TRANSPARENT)\n"
+            "            background = getDrawable(R.drawable.ic_replay)\n"
+            "            setPadding(0, 0, 0, 0)\n            "
+        ) + source[listener:]
+        patched += 1
+    return source, patched
+
+
+main, records_replay_icon_count = patch_records_replay_icons(main)
+
+
+# The old nav condition accepted only the exact labels "Track" or "Tracks".
+# Some builds label this destination "Stats"; match either label as well as
+# the prior location-roundel glyph.
+old_nav_condition = 'if (label.equals("Track", ignoreCase = true) || label.equals("Tracks", ignoreCase = true)) {'
+new_nav_condition = """if (
+                label.contains("track", ignoreCase = true) ||
+                label.contains("stat", ignoreCase = true) ||
+                symbol in setOf("◉", "◎", "⊙", "⌖", "⦿", "⦾", "📍", "●", "⊕")
+            ) {"""
+if old_nav_condition in main:
+    main = main.replace(old_nav_condition, new_nav_condition, 1)
+elif new_nav_condition not in main:
+    raise SystemExit("Could not locate Track/Stats navigation icon condition")
+
+
+main_path.write_text(main, encoding="utf-8")
+print(
+    "Applied rounded delete/manual-activity dialogs, vector replay controls, " +
+    "live ski-distance replay, Records replay icon and Track/Stats navigation icon. " +
+    "Records replay icon targets: " + str(records_replay_icon_count)
+)
