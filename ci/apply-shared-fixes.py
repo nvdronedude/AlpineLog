@@ -542,12 +542,14 @@ run_helper = '''    private fun statcardRunCount(track: SavedTrack?): Int {
         val points = track?.points ?: return 0
         var count = 0
         var inSkiRun = false
+        var lastSkiPointTimeMs: Long? = null
         var pauseStartedAt: Long? = null
         var pauseIsWaitOnly = true
         for (point in points) {
             if (point.activity == ActivityKind.SKI) {
                 if (!inSkiRun) {
                     val pauseMs = pauseStartedAt?.let { (point.timeMs - it).coerceAtLeast(0L) }
+                    // Measure from the last ski sample, so GPS sampling gaps do not shorten a stop.
                     // Merge only short WAIT intervals; even a short LIFT/WALK is a new descent.
                     val isShortWait = pauseStartedAt != null &&
                         pauseIsWaitOnly && pauseMs != null && pauseMs <= 120_000L
@@ -556,9 +558,10 @@ run_helper = '''    private fun statcardRunCount(track: SavedTrack?): Int {
                     pauseStartedAt = null
                     pauseIsWaitOnly = true
                 }
+                lastSkiPointTimeMs = point.timeMs
             } else if (inSkiRun) {
                 inSkiRun = false
-                pauseStartedAt = point.timeMs
+                pauseStartedAt = lastSkiPointTimeMs ?: point.timeMs
                 pauseIsWaitOnly = point.activity == ActivityKind.WAIT
             } else if (pauseStartedAt != null && point.activity != ActivityKind.WAIT) {
                 pauseIsWaitOnly = false
