@@ -137,9 +137,9 @@ patch("MainActivity.kt", [
         }
         lifts = LiftRepository(this)""", "safe activity startup recovery", False),
     ("""        titleView = text(if (selectedTrackId == null) "Today's track" else trackDate(currentTrack?.startTimeMs ?: 0L), 20f, BLACK, true)""",
-     """        titleView = text(currentTrack?.let { trackDate(it.startTimeMs) } ?: "No track yet", 20f, BLACK, true)""", "initial track date title", False),
+     """        titleView = text(currentTrack?.let { track -> if (selectedTrackId == null && android.text.format.DateUtils.isToday(track.startTimeMs)) "Today's track" else trackDate(track.startTimeMs) } ?: "No track yet", 20f, BLACK, true)""", "initial track date title", False),
     ('''                title.text = if (selectedTrackId == null) "Today's track" else currentTrack?.let { trackDate(it.startTimeMs) } ?: "Track stats"''',
-     '''                title.text = currentTrack?.let { trackDate(it.startTimeMs) } ?: "No track yet"''', "live track date title", False),
+     '''                title.text = currentTrack?.let { track -> if (selectedTrackId == null && android.text.format.DateUtils.isToday(track.startTimeMs)) "Today's track" else trackDate(track.startTimeMs) } ?: "No track yet"''', "live track date title", False),
     ('''sec<3600 -> "Updated ${sec/60} min ago"; else -> "Last update ${SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date(f.updated))}"''',
      '''sec<3600 -> "Updated ${sec/60} min ago"; sec<86_400 -> "Last update ${SimpleDateFormat("HH:mm",Locale.getDefault()).format(Date(f.updated))}"; else -> "More than a day ago"''', "friend update age", True),
     ("""        val content = LinearLayout(this).apply { tag = "history_content"; orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(24), dp(16), dp(22)) }""",
@@ -193,7 +193,7 @@ patch("MainActivity.kt", [
                 speedValue.text = speedKmh.toString()
                 speedBadge.contentDescription = "$speedKmh kilometres per hour at replay point"
             }
-            replayTime.text = String.format(Locale.US, "%.1f s / 12.0 s", positionMs / 1000.0)""", "replay speed update", False),
+            replayTime.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(replayPoints[index].timeMs))""", "replay speed and GPS clock label", False),
 ])
 
 patch("OsmMapView.kt", [
@@ -230,5 +230,202 @@ patch("OsmMapView.kt", [
             canvas.drawRoundRect(left,top,left+tw+dp(20f),top+dp(31f),dp(9f),dp(9f),paint)
             canvas.drawText(name,left+dp(10f),top+dp(21f),label)""", "friend label size", True),
 ])
+
+
+
+# Additional stat-card, replay and map rendering refinements.
+patch("MainActivity.kt", [
+    ("""    private var showTotals = false""",
+     """    private var showTotals = false
+    private var statcardModeDescription: TextView? = null""", "stat-card mode description view", False),
+    ("""        val toggle = text(if (showTotals) "Σ" else "S", 19f, Color.WHITE, true).apply {""",
+     """        val toggle = text(if (showTotals) "S" else "Σ", 19f, Color.WHITE, true).apply {""", "stat-card toggle shows the alternate mode", False),
+    ("""                text = if (showTotals) "Σ" else "S" """.rstrip(),
+     """                text = if (showTotals) "S" else "Σ" """.rstrip(), "stat-card toggle icon stays in sync", False),
+    ("""        val description = text(if (showTotals) "Showing all movement" else "Showing skiing only · tap Σ for total", 13f, MUTED, false).apply { setPadding(0, dp(5), 0, dp(9)) }
+        card.addView(description)""",
+     """        val description = text("", 13f, MUTED, false).apply { setPadding(0, dp(5), 0, dp(9)) }
+        statcardModeDescription = description
+        card.addView(description)""", "stat-card mode description binding", False),
+    ("""        val repeated = currentTrack?.let { fastestRepeatedRun(listOf(it)) }""",
+     """        val repeated = currentTrack?.let { fastestRepeatedRun(listOf(it)) }
+        val modeText = if (showTotals) "Showing all movement · tap S for skiing only" else "Showing skiing only · tap Σ for total"
+        statcardModeDescription?.text = "$modeText · ${stats.runs.size} runs" """.rstrip(),
+     "live stat-card mode and run count", False),
+    ("""            post { offsetTrackViewUp(62f * resources.displayMetrics.density) }""",
+     """            post { offsetTrackViewUp(90f * resources.displayMetrics.density) }""", "raise track map above stats card", False),
+])
+
+patch("OsmMapView.kt", [
+    ("""    private val requested = HashSet<String>()""",
+     """    private val requested = HashSet<String>()
+    private var lastTileCacheTrimAt = 0L""", "tile cache maintenance timestamp", False),
+    ("""        drawBaseTiles(canvas)
+        if (drawPistes) drawPisteTiles(canvas)""",
+     """        val tiles = visibleTiles()
+        drawBaseTiles(canvas, tiles)
+        if (drawPistes) drawPisteTiles(canvas, tiles)""", "reuse visible tiles within frame", False),
+    ("""    private fun drawBaseTiles(canvas: Canvas) {
+        tilePaint.colorFilter = transform
+        visibleTiles().forEach { tile ->""",
+     """    private fun drawBaseTiles(canvas: Canvas, tiles: List<VisibleTile>) {
+        tilePaint.colorFilter = transform
+        tiles.forEach { tile ->""", "reuse base visible tile list", False),
+    ("""    private fun drawPisteTiles(canvas: Canvas) {
+        if (zoom < 9) return
+        visibleTiles().forEach { tile ->""",
+     """    private fun drawPisteTiles(canvas: Canvas, tiles: List<VisibleTile>) {
+        if (zoom < 9) return
+        tiles.forEach { tile ->""", "reuse piste visible tile list", False),
+    ("""    private fun visibleTiles(): List<VisibleTile> {
+        val z = zoom
+        val n = 1 shl z
+        val c = worldPixel(centerLat, centerLon, z)
+        val left = floor((c.first - width / 2.0) / TILE).toInt()
+        val right = floor((c.first + width / 2.0) / TILE).toInt()
+        val top = floor((c.second - height / 2.0) / TILE).toInt()
+        val bottom = floor((c.second + height / 2.0) / TILE).toInt()
+        val result = mutableListOf<VisibleTile>()
+        for (tx in left..right) for (ty in top..bottom) {
+            if (ty !in 0 until n) continue
+            val x = ((tx % n) + n) % n
+            result += VisibleTile(z, x, ty, (tx * TILE - c.first + width / 2.0).toFloat(), (ty * TILE - c.second + height / 2.0).toFloat())
+        }
+        return result
+    }""",
+     """    private fun visibleTiles(): List<VisibleTile> {
+        // Request the previous raster zoom level, then draw each tile at 2x its
+        // normal size. This enlarges baked-in labels and map details while keeping
+        // the geographic area in view unchanged. Fewer tiles are needed per frame.
+        val tileScale = 2.0
+        val z = (zoom - 1).coerceAtLeast(0)
+        val n = 1 shl z
+        val c = worldPixel(centerLat, centerLon, z)
+        val halfWidth = width / (2.0 * tileScale)
+        val halfHeight = height / (2.0 * tileScale)
+        val left = floor((c.first - halfWidth) / TILE).toInt()
+        val right = floor((c.first + halfWidth) / TILE).toInt()
+        val top = floor((c.second - halfHeight) / TILE).toInt()
+        val bottom = floor((c.second + halfHeight) / TILE).toInt()
+        val result = mutableListOf<VisibleTile>()
+        for (tx in left..right) for (ty in top..bottom) {
+            if (ty !in 0 until n) continue
+            val x = ((tx % n) + n) % n
+            val leftPx = ((tx * TILE - c.first) * tileScale + width / 2.0).toFloat()
+            val topPx = ((ty * TILE - c.second) * tileScale + height / 2.0).toFloat()
+            result += VisibleTile(z, x, ty, leftPx, topPx, (TILE * tileScale).toFloat())
+        }
+        return result
+    }""", "enlarge raster tiles while preserving map coverage", False),
+    ("""    private data class VisibleTile(val z: Int, val x: Int, val y: Int, val left: Float, val top: Float)""",
+     """    private data class VisibleTile(val z: Int, val x: Int, val y: Int, val left: Float, val top: Float, val drawSize: Float)""", "raster tile draw size", False),
+    ("""            val rect = RectF(tile.left, tile.top, tile.left + TILE, tile.top + TILE)""",
+     """            val rect = RectF(tile.left, tile.top, tile.left + tile.drawSize, tile.top + tile.drawSize)""", "enlarged base tile drawing", False),
+    ("""            if (bitmap != null) canvas.drawBitmap(bitmap, null, RectF(tile.left, tile.top, tile.left + TILE, tile.top + TILE), pistePaint)""",
+     """            if (bitmap != null) canvas.drawBitmap(bitmap, null, RectF(tile.left, tile.top, tile.left + tile.drawSize, tile.top + tile.drawSize), pistePaint)""", "enlarged piste tile drawing", False),
+    ("""    private fun drawPisteTiles(canvas: Canvas, tiles: List<VisibleTile>) {
+        if (zoom < 9) return
+        tiles.forEach { tile ->""",
+     """    private fun drawPisteTiles(canvas: Canvas, tiles: List<VisibleTile>) {
+        if (zoom < 10) return
+        tiles.forEach { tile ->""", "piste source zoom minimum after raster scaling", False),
+    ("""    private fun getCachedTile(key: String): Bitmap? {
+        memory.get(key)?.let { return it }
+        val file = tileFile(key)
+        if (!file.exists()) return null
+        return try { BitmapFactory.decodeFile(file.absolutePath)?.also { memory.put(key, it) } } catch (_: Exception) { null }
+    }""",
+     """    private fun getCachedTile(key: String): Bitmap? {
+        memory.get(key)?.let { return it }
+        val file = tileFile(key)
+        if (!file.exists()) return null
+        return try { BitmapFactory.decodeFile(file.absolutePath)?.also { memory.put(key, it) } } catch (_: Exception) { null }
+    }""", "preserve synchronous disk cache hits to avoid blank tile flashes", False),
+    ("""    private fun fetchTile(key: String, url: String): Bitmap? {
+        if (!networkAllowed()) return null
+        val file = tileFile(key)
+        val meta = metaFile(key)
+        val now = System.currentTimeMillis()
+        val metadata = if (meta.exists()) meta.readLines() else emptyList()
+        val expires = metadata.getOrNull(0)?.toLongOrNull() ?: 0L
+        if (file.exists() && expires > now) return BitmapFactory.decodeFile(file.absolutePath)
+        val connection = URL(url).openConnection() as HttpURLConnection""",
+     """    private fun fetchTile(key: String, url: String): Bitmap? {
+        if (!networkAllowed()) return null
+        val file = tileFile(key)
+        val meta = metaFile(key)
+        val now = System.currentTimeMillis()
+        val metadata = if (meta.exists()) meta.readLines() else emptyList()
+        val expires = metadata.getOrNull(0)?.toLongOrNull() ?: 0L
+        if (file.exists() && expires > now) return BitmapFactory.decodeFile(file.absolutePath)
+        val connection = URL(url).openConnection() as HttpURLConnection""", "preserve existing tile request behaviour", False),
+    ("""                return BitmapFactory.decodeFile(file.absolutePath)
+            }
+            if (code !in 200..299) return null""",
+     """                return BitmapFactory.decodeFile(file.absolutePath)
+            }
+            if (code !in 200..299) return null""", "preserve existing HTTP 304 handling", False),
+    ("""    private fun trimTileCache() {
+        try {
+            val files = tileDir.listFiles()?.filter { it.extension == "png" } ?: return""",
+     """    @Synchronized private fun trimTileCache() {
+        val now = System.currentTimeMillis()
+        // Download workers can finish several tiles together. Scan/sort the cache at most
+        // once every five minutes instead of once for every downloaded tile.
+        if (now - lastTileCacheTrimAt < 5L * 60L * 1000L) return
+        lastTileCacheTrimAt = now
+        try {
+            val files = tileDir.listFiles()?.filter { it.extension == "png" } ?: return""", "throttle tile cache scans", False),
+])
+
+# The bottom Track tab already uses the monochrome ic_nav_map asset. Reserve
+# the new red play icon for actions that open the 12-second replay view.
+project = Path(sys.argv[1])
+main_path = project / "app/src/main/java/com/alpinelog/skitracker/MainActivity.kt"
+main = main_path.read_text(encoding="utf-8")
+main = main.replace("setImageResource(R.drawable.ic_map)", "setImageResource(R.drawable.ic_replay)")
+main = main.replace(
+    """            setImageResource(R.drawable.ic_replay)
+            background = rounded(0xFFF7E5E5.toInt(), 16)
+            setPadding(dp(10), dp(10), dp(10), dp(10))""",
+    """            setImageResource(R.drawable.ic_replay)
+            background = null
+            setPadding(0, 0, 0, 0)"""
+)
+main_path.write_text(main, encoding="utf-8")
+
+drawable = project / "app/src/main/res/drawable"
+drawable.mkdir(parents=True, exist_ok=True)
+(drawable / "ic_replay.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFE32636"
+        android:pathData="M12,1 C5.925,1 1,5.925 1,12 C1,18.075 5.925,23 12,23 C18.075,23 23,18.075 23,12 C23,5.925 18.075,1 12,1 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M9,6.6 L18,12 L9,17.4 Z" />
+</vector>
+""", encoding="utf-8")
+
+# Match the rounded visual treatment of the rest of the app for the final
+# destructive confirmation, after the system dialog has been shown.
+start = main.find("private fun confirmDeleteTrack(track: SavedTrack)")
+if start >= 0:
+    next_method = main.find("\n    private fun ", start + 1)
+    if next_method < 0:
+        next_method = len(main)
+    block = main[start:next_method]
+    if "setBackgroundDrawable(rounded(Color.WHITE, 24))" not in block:
+        show_pos = block.find(".show()")
+        if show_pos >= 0:
+            block = block[:show_pos] + ".show().apply { window?.setBackgroundDrawable(rounded(Color.WHITE, 24)) }" + block[show_pos+7:]
+            main = main[:start] + block + main[next_method:]
+            main_path.write_text(main, encoding="utf-8")
+elif "confirmDeleteTrack(track: SavedTrack)" not in main:
+    raise SystemExit("Could not locate delete confirmation dialog to round its corners")
+
+print("Applied map cache/rendering, stat-card, replay icon/time and dialog refinements.")
 
 print("Applied shared tracking recovery, live-stat, replay, map, Records, and run-matching fixes.")
