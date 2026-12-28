@@ -957,7 +957,7 @@ if tint_line not in main[max(0, icon_at - 200):icon_at + 400]:
 
 # Normalize the Track label after its TextView has been added. Find the
 # item.addView(text(label, ...)) expression with balanced parentheses.
-label_expr = re.search(r"item\\.addView\\(\\s*text\\(\\s*label\\b", main[icon_at:icon_at + 6000])
+label_expr = re.search(r"item\.addView\(\s*text\(\s*label\b", main[icon_at:icon_at + 6000])
 if not label_expr:
     raise SystemExit("Could not locate Track navigation label TextView")
 expr_start = icon_at + label_expr.start()
